@@ -2,7 +2,7 @@ import enum
 import uuid
 
 import sqlalchemy as sa
-from sqlalchemy import JSON, Boolean, Enum, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from cobs.models.base import Base, TimestampMixin, new_join_token
@@ -51,6 +51,11 @@ class Tournament(TimestampMixin, Base):
     )
     players: Mapped[list["TournamentPlayer"]] = relationship(
         back_populates="tournament", cascade="all, delete-orphan"
+    )
+    signup_questions: Mapped[list["SignupQuestion"]] = relationship(
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="SignupQuestion.position",
     )
 
     @property
@@ -102,4 +107,40 @@ class TournamentTeamMember(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("tournament_id", "user_id", name="uq_tournament_team_user"),
+    )
+
+
+class SignupQuestion(Base):
+    """A question a player must answer when signing up."""
+
+    __tablename__ = "tournament_signup_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tournament_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(200))
+
+    tournament: Mapped["Tournament"] = relationship(back_populates="signup_questions")
+
+
+class SignupAnswer(Base):
+    """One player's answer to one signup question."""
+
+    __tablename__ = "tournament_signup_answers"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tournament_signup_questions.id", ondelete="CASCADE")
+    )
+    tournament_player_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tournament_players.id", ondelete="CASCADE")
+    )
+    text: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "question_id", "tournament_player_id", name="uq_signup_answer"
+        ),
     )

@@ -63,6 +63,7 @@ import { downloadFile } from "../../utils/download";
 import i18n from "../../i18n";
 import { JoinLinkCard } from "../../components/JoinLinkCard";
 import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
+import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
 import { LazyImage } from "../../components/LazyImage";
@@ -76,7 +77,7 @@ import { PodStandingsBrowser } from "../../components/standings/PodStandingsBrow
 import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -218,6 +219,7 @@ function OverviewTab({
         </Alert>
       )}
       <JoinLinkCard tournament={tournament} />
+      <SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />
       <Table>
         <Table.Tbody>
           <Table.Tr>
@@ -626,6 +628,16 @@ function PlayersTab({
   const { data: voteSummary } = useApi<CubeVoteSummary[]>(
     casual ? null : `/tournaments/${tournament.id}/votes/summary`
   );
+  const hasSignupQuestions = tournament.signup_questions.length > 0;
+  const { data: signupAnswers } = useApi<PlayerSignupAnswers[]>(
+    hasSignupQuestions ? `/tournaments/${tournament.id}/signup-answers` : null
+  );
+  const answersByPlayer = useMemo(
+    () => Object.fromEntries(
+      (signupAnswers ?? []).map((entry) => [entry.tournament_player_id, entry.answers])
+    ),
+    [signupAnswers]
+  );
 
   const playerVotes = useMemo(() => {
     if (!voteSummary) return {};
@@ -697,6 +709,7 @@ function PlayersTab({
               <Table.Th ta="right">L</Table.Th>
               <Table.Th>Status</Table.Th>
               {!casual && <Table.Th>{t("adminTournament.votes")}</Table.Th>}
+              {hasSignupQuestions && <Table.Th>{t("adminTournament.signupAnswers")}</Table.Th>}
               {canImpersonate && <Table.Th />}
             </Table.Tr>
           </Table.Thead>
@@ -745,6 +758,29 @@ function PlayersTab({
                         </Group>
                       );
                     })()}
+                  </Table.Td>
+                )}
+                {hasSignupQuestions && (
+                  <Table.Td>
+                    {answersByPlayer[p.id] ? (
+                      <Popover position="bottom-start" withArrow>
+                        <Popover.Target>
+                          <Button size="xs" variant="subtle">
+                            {t("adminTournament.showAnswers")}
+                          </Button>
+                        </Popover.Target>
+                        <Popover.Dropdown>
+                          <Stack gap="xs">
+                            {answersByPlayer[p.id].map((answer) => (
+                              <div key={answer.question}>
+                                <Text size="xs" c="dimmed">{answer.question}</Text>
+                                <Text size="sm">{answer.text}</Text>
+                              </div>
+                            ))}
+                          </Stack>
+                        </Popover.Dropdown>
+                      </Popover>
+                    ) : "—"}
                   </Table.Td>
                 )}
                 {canImpersonate && (

@@ -310,7 +310,14 @@
     "moveConfirm": "„{{name}}“ in den Bereich „{{area}}“ verschieben? Wer nur dort Rechte hat, verwaltet es danach.",
     "move": "Verschieben",
     "moveFailed": "Turnier konnte nicht verschoben werden",
-    "areasLoadFailed": "Bereiche konnten nicht geladen werden"
+    "areasLoadFailed": "Bereiche konnten nicht geladen werden",
+    "signupQuestions": "Anmeldefragen",
+    "signupQuestionsHint": "Wer beitritt, muss diese Fragen beantworten. Ohne Fragen ist die Anmeldung wie bisher.",
+    "signupQuestion": "Frage {{number}}",
+    "addSignupQuestion": "Frage hinzufügen",
+    "saveSignupQuestionsFailed": "Anmeldefragen konnten nicht gespeichert werden",
+    "signupAnswers": "Anmeldeantworten",
+    "showAnswers": "Antworten"
   },
   "team": {
     "title": "Team",
@@ -639,7 +646,8 @@
       "teamNeedsMember": "Ein Turnier braucht mindestens eine Person im Team.",
       "lastSysadmin": "Es muss mindestens einen Sysadmin geben.",
       "guestNoRole": "Gäste können keine Rolle bekommen.",
-      "guestNoCube": "Gäste können keine Cubes besitzen."
+      "guestNoCube": "Gäste können keine Cubes besitzen.",
+      "signupAnswersMissing": "Bitte alle Anmeldefragen beantworten."
     },
     "validation": {
       "minLength_one": "mindestens {{count}} Zeichen",

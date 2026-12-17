@@ -16,6 +16,26 @@ export interface Tournament {
 export interface TournamentDetail extends Tournament {
   players: TournamentPlayer[];
   cubes: TournamentCube[];
+  signup_questions: SignupQuestion[];
+}
+
+/** A question a player must answer to sign up. */
+export interface SignupQuestion {
+  id: string;
+  text: string;
+}
+
+/** One answer sent with a signup. */
+export interface SignupAnswerInput {
+  question_id: string;
+  text: string;
+}
+
+/** GET /tournaments/{id}/signup-answers: one player's answers. */
+export interface PlayerSignupAnswers {
+  tournament_player_id: string;
+  username: string;
+  answers: { question: string; text: string }[];
 }
 
 export interface TournamentPlayer {
@@ -83,6 +103,7 @@ export interface JoinLinkInfo {
   is_casual: boolean;
   registration_open: boolean;
   guests: JoinLinkGuest[];
+  signup_questions: SignupQuestion[];
 }
 
 export interface TournamentCube {

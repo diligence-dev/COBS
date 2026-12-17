@@ -6,8 +6,8 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiFetch } from "../../api/client";
 import type {
-  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PodStandings, StandingsEntry, TeamMember, TournamentDetail,
-  TournamentOptimizerConfig,
+  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PlayerSignupAnswers, PodStandings, StandingsEntry,
+  TeamMember, TournamentDetail, TournamentOptimizerConfig,
 } from "../../api/types";
 import type { AuthUser } from "../../hooks/useAuth";
 import { makeAuthUser } from "../../test/authUser";
@@ -69,6 +69,7 @@ function deferred<T>() {
 const tournamentBase = {
   id: "t1", name: "Cube Night", status: "DRAFTING", join_code: "X", max_rounds: 3, is_test: false,
   seed: null, player_count: 2, cube_count: 1, area_id: "a1", area_name: "Berlin",
+  signup_questions: [],
   players: [
     { id: "tp1", user_id: "u1", username: "max", match_points: 0, game_wins: 0, game_losses: 0, dropped: false },
     { id: "tp2", user_id: "u2", username: "eva", match_points: 0, game_wins: 0, game_losses: 0, dropped: false },
@@ -126,6 +127,7 @@ const AREAS: Area[] = [
 let tournament: TournamentDetail;
 let drafts: Draft[];
 let matches: Record<string, Match[]>;
+let signupAnswers: PlayerSignupAnswers[];
 /** Requests a test answers by hand, keyed "METHOD path"; each entry is used once. */
 let held: Record<string, ReturnType<typeof deferred<unknown>>[]>;
 
@@ -146,6 +148,7 @@ beforeEach(() => {
   tournament = tournamentBase;
   drafts = [];
   matches = {};
+  signupAnswers = [];
   held = {};
   eventHandlers.clear();
   mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -158,6 +161,7 @@ beforeEach(() => {
     if (path === "/areas") return AREAS as never;
     if (path === "/tournaments/t1/drafts") return drafts as never;
     if (path === "/tournaments/t1/join-link") return { join_token: "tok1" } as never;
+    if (path === "/tournaments/t1/signup-answers") return signupAnswers as never;
     if (path === "/tournaments/t1/optimizer-config") return OPTIMIZER_CONFIG as never;
     if (path === "/cubes" || path.endsWith("/votes/summary")) return [] as never;
     if (path === "/tournaments/t1/standings") return STANDINGS as never;
@@ -591,6 +595,25 @@ describe("AdminTournament players", () => {
     expect(within(dialog).getByText(/^Austragen fehlgeschlagen: /)).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "max austragen?" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Austragen" })).toBeEnabled();
+  });
+
+  it("shows a player's signup answers", async () => {
+    tournament = {
+      ...tournamentBase,
+      signup_questions: [{ id: "q1", text: "Womit spielst du?" }],
+    };
+    signupAnswers = [{
+      tournament_player_id: "tp1",
+      username: "max",
+      answers: [{ question: "Womit spielst du?", text: "Burn" }],
+    }];
+    const user = await openPlayersTab();
+    await user.click(await screen.findByRole("button", { name: de.adminTournament.showAnswers }));
+
+    expect(await screen.findByText("Burn")).toBeInTheDocument();
+    expect(screen.getByText("Womit spielst du?")).toBeInTheDocument();
+    // The player without answers shows a dash instead of a button.
+    expect(within(playerRow("eva")).queryByRole("button", { name: de.adminTournament.showAnswers })).toBeNull();
   });
 
   it("reloads the players on player_dropped", async () => {

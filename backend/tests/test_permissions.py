@@ -151,6 +151,9 @@ MATRIX: list[Row] = [
     Row("r63", "GET", "/sysadmins", {}, SYS),
     Row("r64", "PUT", "/users/{user_id}/sysadmin", {"user_id": "U"}, SYS, json={"is_sysadmin": True}),
     Row("r65", "GET", "/users", {}, STAFF, query={"q": "nu"}),
+    Row("r66", "PUT", "/tournaments/{tournament_id}/signup-questions", T, MANAGERS,
+        json={"questions": ["Neu?"]}),
+    Row("r67", "GET", "/tournaments/{tournament_id}/signup-answers", T, MANAGERS),
 ]
 
 # Dependencies that grant or deny access; a route using one must be in MATRIX.

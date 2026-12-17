@@ -310,7 +310,14 @@
     "moveConfirm": "Move “{{name}}” to the area “{{area}}”? Whoever has rights only there manages it afterwards.",
     "move": "Move",
     "moveFailed": "Could not move the tournament",
-    "areasLoadFailed": "Could not load the areas"
+    "areasLoadFailed": "Could not load the areas",
+    "signupQuestions": "Signup questions",
+    "signupQuestionsHint": "Everyone who joins must answer these questions. Without questions, joining stays as it was.",
+    "signupQuestion": "Question {{number}}",
+    "addSignupQuestion": "Add question",
+    "saveSignupQuestionsFailed": "Could not save the signup questions",
+    "signupAnswers": "Signup answers",
+    "showAnswers": "Answers"
   },
   "team": {
     "title": "Team",
@@ -639,7 +646,8 @@
       "teamNeedsMember": "A tournament needs at least one person in its team.",
       "lastSysadmin": "There must be at least one sysadmin.",
       "guestNoRole": "Guests cannot be given a role.",
-      "guestNoCube": "Guests cannot own cubes."
+      "guestNoCube": "Guests cannot own cubes.",
+      "signupAnswersMissing": "Please answer all signup questions."
     },
     "validation": {
       "minLength_one": "at least {{count}} character",

@@ -11,9 +11,16 @@ from cobs.auth.jwt import hash_password
 from cobs.logic.ws_manager import manager
 from cobs.models.cube import TournamentCube
 from cobs.models.draft import Draft
-from cobs.models.tournament import Tournament, TournamentPlayer, TournamentStatus
+from cobs.models.tournament import (
+    SignupAnswer,
+    SignupQuestion,
+    Tournament,
+    TournamentPlayer,
+    TournamentStatus,
+)
 from cobs.models.user import User
 from cobs.models.vote import CubeVote, VoteType
+from cobs.schemas.tournament import SignupAnswerInput
 
 NAME_TAKEN_IN_TOURNAMENT = "Name ist in diesem Turnier schon vergeben"
 
@@ -60,13 +67,26 @@ async def name_taken_in_tournament(
     return result.first() is not None
 
 
+async def signup_questions(
+    db: AsyncSession, tournament_id: uuid.UUID
+) -> list[SignupQuestion]:
+    """The tournament's signup questions, in the order they are shown."""
+    result = await db.execute(
+        select(SignupQuestion)
+        .where(SignupQuestion.tournament_id == tournament_id)
+        .order_by(SignupQuestion.position)
+    )
+    return list(result.scalars().all())
+
+
 async def add_player_to_tournament(
-    db: AsyncSession, tournament: Tournament, user: User
+    db: AsyncSession, tournament: Tournament, user: User, answers: list[SignupAnswerInput]
 ) -> tuple[TournamentPlayer, bool]:
     """Return (player, newly created). Only flushes; the caller commits.
 
-    A new player gets a NEUTRAL vote for every cube of the tournament. On a name
-    collision the session is rolled back before the 409 is raised.
+    A new player gets a NEUTRAL vote for every cube of the tournament and must
+    have an answer for every signup question. On a name collision the session
+    is rolled back before the 409 is raised.
     """
     existing = await find_player(db, tournament.id, user.id)
     if existing is not None:
@@ -79,6 +99,20 @@ async def add_player_to_tournament(
     tp = TournamentPlayer(tournament_id=tournament.id, user_id=user.id)
     db.add(tp)
     await db.flush()
+
+    questions = await signup_questions(db, tournament.id)
+    answers_by_question = {answer.question_id: answer.text for answer in answers}
+    for question in questions:
+        if question.id not in answers_by_question:
+            await db.rollback()
+            raise HTTPException(
+                status_code=422, detail="Bitte alle Anmeldefragen beantworten"
+            )
+        db.add(SignupAnswer(
+            question_id=question.id,
+            tournament_player_id=tp.id,
+            text=answers_by_question[question.id],
+        ))
 
     tc_result = await db.execute(
         select(TournamentCube).where(TournamentCube.tournament_id == tournament.id)

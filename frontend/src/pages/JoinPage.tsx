@@ -4,6 +4,9 @@ import { Container, Paper, Title, TextInput, PasswordInput, Button, Text, Stack,
 import { IconCube, IconAlertCircle } from "@tabler/icons-react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiFetch } from "../api/client";
+import type { SignupQuestion } from "../api/types";
+import { SignupQuestionFields, toSignupAnswers, type SignupAnswers } from "../components/SignupQuestionFields";
+import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
 import { TRANS_PLAIN_VALUES } from "../i18n/trans";
 import { describeFailure } from "../utils/errors";
@@ -15,10 +18,15 @@ export function JoinPage() {
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [answers, setAnswers] = useState<SignupAnswers>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { user, setToken } = useAuth();
   const navigate = useNavigate();
+  // The signup questions of the tournament behind the code (empty for most).
+  const { data: questions } = useApi<SignupQuestion[]>(
+    joinCode.length === 8 ? `/tournaments/join-questions?join_code=${joinCode}` : null
+  );
 
   const handleJoinAuthenticated = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,7 +35,7 @@ export function JoinPage() {
     try {
       const res = await apiFetch<{ ok: boolean; tournament_id: string }>("/tournaments/join-by-code", {
         method: "POST",
-        body: JSON.stringify({ join_code: joinCode }),
+        body: JSON.stringify({ join_code: joinCode, answers: toSignupAnswers(answers) }),
       });
       navigate(`/tournament/${res.tournament_id}`);
     } catch (err) {
@@ -47,6 +55,7 @@ export function JoinPage() {
         // Names are only needed for a new account; empty ones are left out.
         body: JSON.stringify({
           join_code: joinCode, username, password,
+          answers: toSignupAnswers(answers),
           ...(firstName.trim() ? { first_name: firstName } : {}),
           ...(lastName.trim() ? { last_name: lastName } : {}),
         }),
@@ -79,6 +88,7 @@ export function JoinPage() {
                 {error && <Alert color="red" icon={<IconAlertCircle size={16} />}>{error}</Alert>}
                 <TextInput label={t("join.joinCode")} placeholder={t("join.joinCodePlaceholder")} required value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())} maxLength={8} />
+                <SignupQuestionFields questions={questions ?? []} answers={answers} onChange={setAnswers} />
                 <Button type="submit" fullWidth loading={loading}>{t("join.joinButton")}</Button>
               </Stack>
             </form>
@@ -110,6 +120,7 @@ export function JoinPage() {
                 value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={100} />
               <TextInput label={t("profile.lastName")} description={t("join.namesOnlyNew")} autoComplete="family-name"
                 value={lastName} onChange={(e) => setLastName(e.target.value)} maxLength={100} />
+              <SignupQuestionFields questions={questions ?? []} answers={answers} onChange={setAnswers} />
               <Button type="submit" fullWidth loading={loading}>{t("join.joinButton")}</Button>
             </Stack>
           </form>

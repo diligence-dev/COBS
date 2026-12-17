@@ -1,12 +1,15 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from cobs.models.tournament import TournamentStatus
 from cobs.schemas.common import PersonName, TournamentName, blank_to_none
 
 MaxRounds = Annotated[int, Field(ge=1, le=10)]
+SignupQuestionText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 
 
 class TournamentCreate(BaseModel):
@@ -55,6 +58,7 @@ class TournamentResponse(BaseModel):
 class TournamentDetailResponse(TournamentResponse):
     players: list["TournamentPlayerResponse"] = []
     cubes: list["TournamentCubeResponse"] = []
+    signup_questions: list["SignupQuestionResponse"] = []
 
 
 class TournamentPlayerResponse(BaseModel):
@@ -83,7 +87,16 @@ class TournamentCubeResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class JoinTournamentRequest(BaseModel):
+class SignupAnswerInput(BaseModel):
+    question_id: uuid.UUID
+    text: str
+
+
+class AnswersBody(BaseModel):
+    answers: list[SignupAnswerInput] = []
+
+
+class JoinTournamentRequest(AnswersBody):
     join_code: str
     username: str
     password: str
@@ -96,3 +109,29 @@ class JoinTournamentRequest(BaseModel):
     def _blank_name_is_none(cls, value):
         # An empty form field must never lock out an existing account.
         return blank_to_none(value)
+
+
+class JoinByCodeRequest(AnswersBody):
+    join_code: str
+
+
+class SignupQuestionResponse(BaseModel):
+    id: uuid.UUID
+    text: str
+
+    model_config = {"from_attributes": True}
+
+
+class SignupQuestionsUpdate(BaseModel):
+    questions: list[SignupQuestionText]
+
+
+class SignupAnswerResponse(BaseModel):
+    question: str
+    text: str
+
+
+class PlayerSignupAnswers(BaseModel):
+    tournament_player_id: uuid.UUID
+    username: str
+    answers: list[SignupAnswerResponse]

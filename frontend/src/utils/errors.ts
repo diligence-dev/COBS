@@ -96,6 +96,7 @@ const SERVER_MESSAGES: Rule[] = [
   { pattern: /^Es muss mindestens einen Sysadmin geben$/, key: "errors.server.lastSysadmin" },
   { pattern: /^Gäste können keine Rolle bekommen$/, key: "errors.server.guestNoRole" },
   { pattern: /^Gäste können keine Cubes besitzen$/, key: "errors.server.guestNoCube" },
+  { pattern: /^Bitte alle Anmeldefragen beantworten$/, key: "errors.server.signupAnswersMissing" },
   // Formerly translateError on the admin page; matched anywhere, any case.
   { pattern: /missing pool\/deck photo/i, key: "translateError.missingPoolDeck", values: playerCount },
   { pattern: /missing returned photo/i, key: "translateError.missingReturned", values: playerCount },

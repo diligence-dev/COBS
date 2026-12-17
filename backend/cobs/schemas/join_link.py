@@ -4,6 +4,7 @@ from pydantic import BaseModel, field_validator
 
 from cobs.models.tournament import TournamentStatus
 from cobs.schemas.common import PersonName, Username, blank_to_none
+from cobs.schemas.tournament import AnswersBody, SignupQuestionResponse
 
 
 class JoinLinkGuest(BaseModel):
@@ -18,13 +19,14 @@ class JoinLinkInfo(BaseModel):
     is_casual: bool
     registration_open: bool
     guests: list[JoinLinkGuest]
+    signup_questions: list[SignupQuestionResponse]
 
 
-class GuestJoinRequest(BaseModel):
+class GuestJoinRequest(AnswersBody):
     username: Username
 
 
-class AccountJoinRequest(BaseModel):
+class AccountJoinRequest(AnswersBody):
     username: str
     password: str
     # Required only when the account is new; ignored for existing accounts.

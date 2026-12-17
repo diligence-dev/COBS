@@ -52,18 +52,40 @@ describe("JoinPage", () => {
   });
 
   it("sends the username exactly as typed", async () => {
+    mockFetch.mockResolvedValueOnce([]);
     mockFetch.mockResolvedValueOnce({ access_token: "tok" });
     renderWithProviders(<JoinPage />);
 
     await fillAnonymousForm(" Max ", "geheim");
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/tournaments/join", expect.anything()));
-    const body = JSON.parse(mockFetch.mock.calls[0][1]!.body as string);
-    expect(body).toEqual({ join_code: "ABCD1234", username: " Max ", password: "geheim" });
+    const body = JSON.parse(mockFetch.mock.calls[1][1]!.body as string);
+    expect(body).toEqual({ join_code: "ABCD1234", username: " Max ", password: "geheim", answers: [] });
     expect(setToken).toHaveBeenCalledWith("tok");
   });
 
+  it("asks the signup questions of the join code and sends the answers", async () => {
+    mockFetch.mockImplementation(async (path: string) =>
+      path.startsWith("/tournaments/join-questions")
+        ? [{ id: "q1", text: "Womit spielst du?" }]
+        : { access_token: "tok" }
+    );
+    renderWithProviders(<JoinPage />);
+
+    await userEvent.type(screen.getByLabelText(de.join.joinCode, { exact: false }), "abcd1234");
+    await userEvent.type(await screen.findByLabelText("Womit spielst du?", { exact: false }), "Burn");
+    await userEvent.type(screen.getByLabelText(de.join.username, { exact: false }), "neu");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    await waitFor(() => expect(setToken).toHaveBeenCalledWith("tok"));
+    const call = mockFetch.mock.calls.find(([path]) => path === "/tournaments/join");
+    const body = JSON.parse(call![1]!.body as string);
+    expect(body.answers).toEqual([{ question_id: "q1", text: "Burn" }]);
+  });
+
   it("shows the server message with the form's field label when the input is rejected", async () => {
+    mockFetch.mockResolvedValueOnce([]);
     mockFetch.mockRejectedValueOnce(new ApiError(422, "password: mindestens 8 Zeichen"));
     renderWithProviders(<JoinPage />);
 
@@ -91,29 +113,33 @@ describe("JoinPage", () => {
   });
 
   it("sends names only when filled", async () => {
-    mockFetch.mockResolvedValue({ access_token: "tok" });
+    mockFetch.mockImplementation(async (path: string) =>
+      path.startsWith("/tournaments/join-questions") ? [] : { access_token: "tok" }
+    );
     const { unmount } = renderWithProviders(<JoinPage />);
     await fillAnonymousForm("Max", "geheim123");
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(mockFetch.mock.calls[0][1]!.body as string))
-      .toEqual({ join_code: "ABCD1234", username: "Max", password: "geheim123" });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(mockFetch.mock.calls[1][1]!.body as string))
+      .toEqual({ join_code: "ABCD1234", username: "Max", password: "geheim123", answers: [] });
     unmount();
 
     renderWithProviders(<JoinPage />);
     await fillAnonymousForm("Neu", "geheim123", { first: "Erika", last: "Muster" });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(mockFetch.mock.calls[1][1]!.body as string)).toEqual({
-      join_code: "ABCD1234", username: "Neu", password: "geheim123", first_name: "Erika", last_name: "Muster",
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(4));
+    expect(JSON.parse(mockFetch.mock.calls[3][1]!.body as string)).toEqual({
+      join_code: "ABCD1234", username: "Neu", password: "geheim123", answers: [],
+      first_name: "Erika", last_name: "Muster",
     });
   });
 
   it("leaves out names of only spaces", async () => {
+    mockFetch.mockResolvedValueOnce([]);
     mockFetch.mockResolvedValueOnce({ access_token: "tok" });
     renderWithProviders(<JoinPage />);
     await fillAnonymousForm("Max", "geheim123", { first: "   ", last: " " });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(mockFetch.mock.calls[0][1]!.body as string))
-      .toEqual({ join_code: "ABCD1234", username: "Max", password: "geheim123" });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(mockFetch.mock.calls[1][1]!.body as string))
+      .toEqual({ join_code: "ABCD1234", username: "Max", password: "geheim123", answers: [] });
   });
 
   it("says the names are only needed for a new account", () => {
@@ -128,6 +154,7 @@ describe("JoinPage", () => {
   });
 
   it("explains a missing name for a new account", async () => {
+    mockFetch.mockResolvedValueOnce([]);
     mockFetch.mockRejectedValueOnce(new ApiError(422, "first_name: Field required; last_name: Field required"));
     renderWithProviders(<JoinPage />);
 

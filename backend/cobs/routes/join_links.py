@@ -17,6 +17,7 @@ from cobs.logic.players import (
     find_player,
     new_guest,
     registration_open,
+    signup_questions,
 )
 from cobs.models.tournament import Tournament, TournamentPlayer, TournamentStatus
 from cobs.models.user import User
@@ -29,6 +30,7 @@ from cobs.schemas.join_link import (
     JoinLinkGuest,
     JoinLinkInfo,
 )
+from cobs.schemas.tournament import AnswersBody, SignupAnswerInput
 
 router = APIRouter(prefix="/join-links/{token}", tags=["join-links"])
 
@@ -45,7 +47,12 @@ async def _load(token: str, db: AsyncSession) -> Tournament:
     return tournament
 
 
-async def _join_account(db: AsyncSession, tournament: Tournament, user: User) -> uuid.UUID:
+async def _join_account(
+    db: AsyncSession,
+    tournament: Tournament,
+    user: User,
+    answers: list[SignupAnswerInput],
+) -> uuid.UUID:
     """Let an account join (idempotent); commits and announces a new player.
     Returns the tournament id."""
     if await find_player(db, tournament.id, user.id) is None and not await registration_open(
@@ -53,7 +60,7 @@ async def _join_account(db: AsyncSession, tournament: Tournament, user: User) ->
     ):
         await db.rollback()
         raise HTTPException(status_code=400, detail=REGISTRATION_CLOSED)
-    tp, created = await add_player_to_tournament(db, tournament, user)
+    tp, created = await add_player_to_tournament(db, tournament, user, answers)
     tournament_id = tournament.id
     await db.commit()
     if created:
@@ -81,6 +88,7 @@ async def join_link_info(token: str, db: AsyncSession = Depends(get_db)):
         is_casual=tournament.is_casual,
         registration_open=await registration_open(db, tournament),
         guests=guests,
+        signup_questions=await signup_questions(db, tournament.id),
     )
 
 
@@ -111,7 +119,7 @@ async def join_as_guest(
         await db.rollback()
         raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
-    tp, _ = await add_player_to_tournament(db, tournament, guest)
+    tp, _ = await add_player_to_tournament(db, tournament, guest, body.answers)
     guest_id = guest.id
     await db.commit()
 
@@ -160,7 +168,7 @@ async def join_with_account(
         db, body.username, body.password, body.first_name, body.last_name
     )
     user_id = user.id
-    await _join_account(db, tournament, user)
+    await _join_account(db, tournament, user, body.answers)
     return TokenResponse(
         access_token=create_access_token(str(user_id)), user_id=user_id
     )
@@ -169,9 +177,10 @@ async def join_with_account(
 @router.post("/me")
 async def join_logged_in(
     token: str,
+    body: AnswersBody = AnswersBody(),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     tournament = await _load(token, db)
-    tournament_id = await _join_account(db, tournament, user)
+    tournament_id = await _join_account(db, tournament, user, body.answers)
     return {"tournament_id": str(tournament_id)}

@@ -24,12 +24,15 @@ from cobs.logic.players import (
     broadcast_player_joined,
     find_player,
     registration_open,
+    signup_questions,
 )
 from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
 from cobs.models.draft import Draft
 from cobs.models.tournament import (
+    SignupAnswer,
+    SignupQuestion,
     Tournament,
     TournamentPlayer,
     TournamentStatus,
@@ -41,7 +44,12 @@ from cobs.routes.auth import find_user_by_login_name, username_taken
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
 from cobs.schemas.tournament import (
+    JoinByCodeRequest,
     JoinTournamentRequest,
+    PlayerSignupAnswers,
+    SignupAnswerResponse,
+    SignupQuestionResponse,
+    SignupQuestionsUpdate,
     TournamentCreate,
     TournamentCubeResponse,
     TournamentDetailResponse,
@@ -184,6 +192,17 @@ async def my_tournaments(
     return responses
 
 
+@router.get("/join-questions", response_model=list[SignupQuestionResponse])
+async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
+    """The signup questions behind a join code (public, for the join form)."""
+    tournament_id = await db.scalar(
+        select(Tournament.id).where(Tournament.join_code == join_code.upper())
+    )
+    if tournament_id is None:
+        raise HTTPException(status_code=404, detail="Invalid join code")
+    return await signup_questions(db, tournament_id)
+
+
 @router.get("/{tournament_id}", response_model=TournamentDetailResponse)
 async def get_tournament(
     tournament_id: uuid.UUID,
@@ -195,6 +214,7 @@ async def get_tournament(
         .options(
             selectinload(Tournament.players).selectinload(TournamentPlayer.user),
             selectinload(Tournament.tournament_cubes).selectinload(TournamentCube.cube),
+            selectinload(Tournament.signup_questions),
             selectinload(Tournament.area),
         )
     )
@@ -245,6 +265,7 @@ async def get_tournament(
         area_name=tournament.area.name,
         players=players,
         cubes=cubes,
+        signup_questions=tournament.signup_questions,
     )
 
 
@@ -396,7 +417,7 @@ async def join_tournament(
         db, body.username, body.password, body.first_name, body.last_name
     )
     await _check_casual_registration(db, tournament, user)
-    tp, created = await add_player_to_tournament(db, tournament, user)
+    tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id, user_id = tournament.id, user.id
     await db.commit()
 
@@ -404,10 +425,6 @@ async def join_tournament(
         await broadcast_player_joined(tournament_id, tp)
     token = create_access_token(str(user_id))
     return TokenResponse(access_token=token, user_id=user_id)
-
-
-class JoinByCodeRequest(PydanticBaseModel):
-    join_code: str
 
 
 @router.post("/join-by-code", status_code=200)
@@ -428,7 +445,7 @@ async def join_tournament_authenticated(
         raise HTTPException(status_code=400, detail="Turnier ist beendet")
 
     await _check_casual_registration(db, tournament, user)
-    tp, created = await add_player_to_tournament(db, tournament, user)
+    tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id = tournament.id
     await db.commit()
 
@@ -464,6 +481,64 @@ async def rotate_join_link(
     join_token = tournament.join_token
     await db.commit()
     return JoinLinkToken(join_token=join_token)
+
+
+@router.put(
+    "/{tournament_id}/signup-questions",
+    response_model=list[SignupQuestionResponse],
+)
+async def set_signup_questions(
+    tournament_id: uuid.UUID,
+    body: SignupQuestionsUpdate,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    """Replace the signup questions; the order of the list is the order shown."""
+    for question in await signup_questions(db, tournament_id):
+        await db.delete(question)
+    await db.flush()
+    questions = [
+        SignupQuestion(tournament_id=tournament_id, position=position, text=text)
+        for position, text in enumerate(body.questions)
+    ]
+    db.add_all(questions)
+    await db.commit()
+    return questions
+
+
+@router.get(
+    "/{tournament_id}/signup-answers",
+    response_model=list[PlayerSignupAnswers],
+)
+async def signup_answers(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    """The answers of all players, grouped by player, in question order."""
+    result = await db.execute(
+        select(
+            TournamentPlayer.id,
+            User.username,
+            SignupQuestion.text,
+            SignupAnswer.text,
+        )
+        .join(User, User.id == TournamentPlayer.user_id)
+        .join(SignupAnswer, SignupAnswer.tournament_player_id == TournamentPlayer.id)
+        .join(SignupQuestion, SignupQuestion.id == SignupAnswer.question_id)
+        .where(TournamentPlayer.tournament_id == tournament_id)
+        .order_by(TournamentPlayer.created_at, SignupQuestion.position)
+    )
+    by_player: dict[uuid.UUID, PlayerSignupAnswers] = {}
+    for player_id, username, question, text in result.all():
+        if player_id not in by_player:
+            by_player[player_id] = PlayerSignupAnswers(
+                tournament_player_id=player_id, username=username, answers=[]
+            )
+        by_player[player_id].answers.append(
+            SignupAnswerResponse(question=question, text=text)
+        )
+    return list(by_player.values())
 
 
 @router.patch("/{tournament_id}/players/{tp_id}/drop")

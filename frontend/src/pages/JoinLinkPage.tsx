@@ -7,6 +7,7 @@ import { IconAlertCircle, IconChevronDown, IconChevronUp } from "@tabler/icons-r
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
 import type { JoinLinkInfo } from "../api/types";
+import { SignupQuestionFields, toSignupAnswers, type SignupAnswers } from "../components/SignupQuestionFields";
 import { useAuth } from "../hooks/useAuth";
 import { describeFailure } from "../utils/errors";
 
@@ -43,6 +44,7 @@ export function JoinLinkPage() {
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [answers, setAnswers] = useState<SignupAnswers>({});
   const [accountOpen, setAccountOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,7 +109,9 @@ export function JoinLinkPage() {
 
   const joinAsGuest = (e: React.FormEvent) => {
     e.preventDefault();
-    void join(async () => (await post("/guests", { username: guestName })).access_token);
+    void join(async () =>
+      (await post("/guests", { username: guestName, answers: toSignupAnswers(answers) })).access_token
+    );
   };
 
   const joinWithAccount = (e: React.FormEvent) => {
@@ -115,6 +119,7 @@ export function JoinLinkPage() {
     // Names are only needed for a new account; empty ones are left out.
     const body = {
       username, password,
+      answers: toSignupAnswers(answers),
       ...(firstName.trim() ? { first_name: firstName } : {}),
       ...(lastName.trim() ? { last_name: lastName } : {}),
     };
@@ -139,9 +144,15 @@ export function JoinLinkPage() {
           </Button>
         )}
 
+        {account && info.signup_questions.length > 0 && (
+          <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
+        )}
         {account && (
           <Button fullWidth size="md" loading={busy}
-            onClick={() => void join(async () => { await post("/me"); return null; })}>
+            onClick={() => void join(async () => {
+              await post("/me", { answers: toSignupAnswers(answers) });
+              return null;
+            })}>
             {t("joinLink.joinAs", { name: account.username })}
           </Button>
         )}
@@ -155,6 +166,7 @@ export function JoinLinkPage() {
               <Stack>
                 <TextInput label={t("joinLink.yourName")} size="md" required maxLength={50}
                   value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
                 <Button type="submit" fullWidth size="md" loading={busy}>{t("joinLink.joinAsGuest")}</Button>
               </Stack>
             </form>
@@ -199,6 +211,7 @@ export function JoinLinkPage() {
                 <TextInput label={t("profile.lastName")} description={t("join.namesOnlyNew")} size="md"
                   autoComplete="family-name" maxLength={100}
                   value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
                 <Button type="submit" fullWidth size="md" loading={busy}>{t("joinLink.joinWithAccount")}</Button>
               </Stack>
             </form>
