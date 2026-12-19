@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # decoder, so they need no entry of their own.
     allowed_image_formats: list[str] = ["JPEG", "PNG", "WEBP"]
     log_level: str = "INFO"
+    # Set in local development only: the API root then redirects to the frontend.
+    dev_frontend_url: str | None = None
 
     model_config = {"env_prefix": "COBS_"}
 

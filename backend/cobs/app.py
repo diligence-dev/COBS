@@ -1,8 +1,8 @@
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from cobs.config import settings
 from cobs.routes import areas, auth, batch_analysis, cube_pages, cubes, drafts, export, health, join_links, matches, optimizer_config, photos, rescue, simulate, simulate_draft, standings, team, test_data, timer, tournaments, users, votes, websocket
@@ -33,6 +33,14 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
     app = FastAPI(title="COBS", version="2.0.0")
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
+
+    @app.get("/", include_in_schema=False)
+    async def dev_frontend():
+        """In development the UI runs on another port; the API root leads there."""
+        if settings.dev_frontend_url is None:
+            raise HTTPException(status_code=404)
+        return RedirectResponse(settings.dev_frontend_url)
+
     app.include_router(health.router, tags=["health"])
     app.include_router(auth.router)
     app.include_router(cube_pages.router)

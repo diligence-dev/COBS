@@ -66,3 +66,4 @@ caddy-sites/*.caddy
 
 # Superpowers-Pläne und -Specs bleiben lokal
 docs/superpowers/
+.tmp
