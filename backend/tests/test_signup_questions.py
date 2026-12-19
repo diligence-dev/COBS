@@ -221,11 +221,17 @@ async def test_join_records_the_answers(client: AsyncClient):
     assert entry["username"] == "antwortend"
     assert entry["answers"] == [
         {
+            "question_id": questions[0]["id"],
             "question_de": "Welchen Cube bringst du mit?",
             "question_en": "Which cube do you bring?",
             "text": "Mein Cube",
         },
-        {"question_de": "Leihdeck?", "question_en": "Loan deck?", "text": "Ja"},
+        {
+            "question_id": questions[1]["id"],
+            "question_de": "Leihdeck?",
+            "question_en": "Loan deck?",
+            "text": "Ja",
+        },
     ]
 
     # A player may not read the answers of the others.

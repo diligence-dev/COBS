@@ -50,7 +50,7 @@ export interface SignupAnswerInput {
 export interface PlayerSignupAnswers {
   tournament_player_id: string;
   username: string;
-  answers: { question_de: string; question_en: string; text: string }[];
+  answers: { question_id: string; question_de: string; question_en: string; text: string }[];
 }
 
 export interface TournamentPlayer {

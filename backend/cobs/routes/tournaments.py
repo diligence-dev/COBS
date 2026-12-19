@@ -556,6 +556,7 @@ async def signup_answers(
         select(
             TournamentPlayer.id,
             User.username,
+            SignupQuestion.id,
             SignupQuestion.text_de,
             SignupQuestion.text_en,
             SignupAnswer.text,
@@ -567,13 +568,18 @@ async def signup_answers(
         .order_by(TournamentPlayer.created_at, SignupQuestion.position)
     )
     by_player: dict[uuid.UUID, PlayerSignupAnswers] = {}
-    for player_id, username, text_de, text_en, text in result.all():
+    for player_id, username, question_id, text_de, text_en, text in result.all():
         if player_id not in by_player:
             by_player[player_id] = PlayerSignupAnswers(
                 tournament_player_id=player_id, username=username, answers=[]
             )
         by_player[player_id].answers.append(
-            SignupAnswerResponse(question_de=text_de, question_en=text_en, text=text)
+            SignupAnswerResponse(
+                question_id=question_id,
+                question_de=text_de,
+                question_en=text_en,
+                text=text,
+            )
         )
     return list(by_player.values())
 

@@ -335,7 +335,8 @@
     "addSignupQuestion": "Add question",
     "saveSignupQuestionsFailed": "Could not save the signup questions",
     "signupAnswers": "Signup answers",
-    "showAnswers": "Answers"
+    "showAnswers": "Answers",
+    "exportCsv": "Export CSV"
   },
   "team": {
     "title": "Team",

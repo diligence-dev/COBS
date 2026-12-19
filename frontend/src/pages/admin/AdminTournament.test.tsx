@@ -614,7 +614,9 @@ describe("AdminTournament players", () => {
     signupAnswers = [{
       tournament_player_id: "tp1",
       username: "max",
-      answers: [{ question_de: "Womit spielst du?", question_en: "What do you play?", text: "Burn" }],
+      answers: [{
+        question_id: "q1", question_de: "Womit spielst du?", question_en: "What do you play?", text: "Burn",
+      }],
     }];
     const user = await openPlayersTab();
     await user.click(await screen.findByRole("button", { name: de.adminTournament.showAnswers }));
@@ -678,6 +680,40 @@ describe("AdminTournament players", () => {
     expect(within(row).getByText("Dropped")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
     expect(within(playerRow("max")).getByRole("button", { name: "Drop" })).toBeInTheDocument();
+  });
+});
+
+describe("AdminTournament signup answers", () => {
+  const questions = [{
+    id: "q1", kind: "text" as const, text_de: "Womit spielst du?", text_en: "What do you play?",
+    help_de: "", help_en: "", required: true, options: [],
+  }];
+
+  it("only offers the answers tab when there are signup questions", async () => {
+    renderPage();
+    await screen.findByRole("tab", { name: de.adminTournament.overview });
+
+    expect(screen.queryByRole("tab", { name: de.adminTournament.signupAnswers })).not.toBeInTheDocument();
+  });
+
+  it("shows players as rows and questions as columns", async () => {
+    tournament = { ...tournamentBase, signup_questions: questions };
+    signupAnswers = [{
+      tournament_player_id: "tp1",
+      username: "max",
+      answers: [{
+        question_id: "q1", question_de: "Womit spielst du?", question_en: "What do you play?", text: "Burn",
+      }],
+    }];
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("tab", { name: de.adminTournament.signupAnswers }));
+
+    const header = await screen.findByRole("columnheader", { name: "Womit spielst du?" });
+    const table = header.closest("table")!;
+    expect(within(table).getByRole("row", { name: /^max/ })).toHaveTextContent("Burn");
+    // No answer from eva, but she still has a row.
+    expect(within(table).getByRole("row", { name: /^eva/ }).querySelectorAll("td")[1]).toBeEmptyDOMElement();
   });
 });
 

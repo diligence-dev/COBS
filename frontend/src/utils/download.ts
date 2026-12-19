@@ -1,8 +1,7 @@
 import { apiFetchBlob } from "../api/client";
 
-/** Downloads `path` from the API and saves it as `filename`. Rejects like apiFetch. */
-export async function downloadFile(path: string, filename: string): Promise<void> {
-  const blob = await apiFetchBlob(path);
+/** Saves `blob` as `filename`. */
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -14,4 +13,9 @@ export async function downloadFile(path: string, filename: string): Promise<void
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Downloads `path` from the API and saves it as `filename`. Rejects like apiFetch. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  downloadBlob(await apiFetchBlob(path), filename);
 }

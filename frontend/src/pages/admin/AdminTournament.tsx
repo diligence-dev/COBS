@@ -48,6 +48,7 @@ import {
   IconCopy,
   IconCheck,
   IconDotsVertical,
+  IconTable,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "../../hooks/useApi";
@@ -63,6 +64,7 @@ import { downloadFile } from "../../utils/download";
 import i18n from "../../i18n";
 import { JoinLinkCard } from "../../components/JoinLinkCard";
 import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
+import { SignupAnswersTable } from "../../components/admin/SignupAnswersTable";
 import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
@@ -1948,6 +1950,11 @@ export function AdminTournament() {
           <Tabs.Tab value="drafts" leftSection={<IconCards size={16} />}>
             {t("adminTournament.drafts")}
           </Tabs.Tab>
+          {tournament.signup_questions.length > 0 && (
+            <Tabs.Tab value="answers" leftSection={<IconTable size={16} />}>
+              {t("adminTournament.signupAnswers")}
+            </Tabs.Tab>
+          )}
           <Tabs.Tab value="standings" leftSection={<IconTrophy size={16} />}>
             {t("adminTournament.standings")}
           </Tabs.Tab>
@@ -1965,6 +1972,11 @@ export function AdminTournament() {
         <Tabs.Panel value="drafts">
           <DraftsTab tournamentId={id} isTest={tournament.is_test} tournament={tournament} onRefetch={refetch} />
         </Tabs.Panel>
+        {tournament.signup_questions.length > 0 && (
+          <Tabs.Panel value="answers">
+            <SignupAnswersTable tournament={tournament} />
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="standings">
           <StandingsTab tournamentId={id} standingsSignal={standingsSignal} />
         </Tabs.Panel>

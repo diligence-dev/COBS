@@ -160,6 +160,7 @@ class SignupQuestionsUpdate(BaseModel):
 
 
 class SignupAnswerResponse(BaseModel):
+    question_id: uuid.UUID
     question_de: str
     question_en: str
     text: str

@@ -335,7 +335,8 @@
     "addSignupQuestion": "Frage hinzufügen",
     "saveSignupQuestionsFailed": "Anmeldefragen konnten nicht gespeichert werden",
     "signupAnswers": "Anmeldeantworten",
-    "showAnswers": "Antworten"
+    "showAnswers": "Antworten",
+    "exportCsv": "CSV exportieren"
   },
   "team": {
     "title": "Team",
