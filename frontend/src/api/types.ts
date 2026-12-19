@@ -19,10 +19,25 @@ export interface TournamentDetail extends Tournament {
   signup_questions: SignupQuestion[];
 }
 
-/** A question a player must answer to sign up. */
+/** How a signup question is answered. */
+export type SignupQuestionKind = "text" | "email" | "checkboxes";
+
+/** One choice of a checkbox question; `en` is what a signup submits. */
+export interface SignupQuestionOption {
+  de: string;
+  en: string;
+}
+
+/** A question a player answers to sign up, in both app languages. */
 export interface SignupQuestion {
   id: string;
-  text: string;
+  kind: SignupQuestionKind;
+  text_de: string;
+  text_en: string;
+  help_de: string;
+  help_en: string;
+  required: boolean;
+  options: SignupQuestionOption[];
 }
 
 /** One answer sent with a signup. */
@@ -35,7 +50,7 @@ export interface SignupAnswerInput {
 export interface PlayerSignupAnswers {
   tournament_player_id: string;
   username: string;
-  answers: { question: string; text: string }[];
+  answers: { question_de: string; question_en: string; text: string }[];
 }
 
 export interface TournamentPlayer {

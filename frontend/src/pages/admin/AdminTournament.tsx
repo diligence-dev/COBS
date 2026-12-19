@@ -77,6 +77,7 @@ import { PodStandingsBrowser } from "../../components/standings/PodStandingsBrow
 import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
+import { pick } from "../../utils/signupQuestions";
 import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
@@ -614,7 +615,7 @@ function PlayersTab({
   tournament: TournamentDetail;
   onRefetch: Reload;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { token, setToken, user } = useAuth();
   // Acting as a player is for sysadmins only.
   const canImpersonate = !!user?.is_sysadmin;
@@ -771,9 +772,11 @@ function PlayersTab({
                         </Popover.Target>
                         <Popover.Dropdown>
                           <Stack gap="xs">
-                            {answersByPlayer[p.id].map((answer) => (
-                              <div key={answer.question}>
-                                <Text size="xs" c="dimmed">{answer.question}</Text>
+                            {answersByPlayer[p.id].map((answer, index) => (
+                              <div key={index}>
+                                <Text size="xs" c="dimmed">
+                                  {pick(answer.question_de, answer.question_en, i18n.language)}
+                                </Text>
                                 <Text size="sm">{answer.text}</Text>
                               </div>
                             ))}

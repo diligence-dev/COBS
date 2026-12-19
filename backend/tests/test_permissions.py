@@ -152,7 +152,7 @@ MATRIX: list[Row] = [
     Row("r64", "PUT", "/users/{user_id}/sysadmin", {"user_id": "U"}, SYS, json={"is_sysadmin": True}),
     Row("r65", "GET", "/users", {}, STAFF, query={"q": "nu"}),
     Row("r66", "PUT", "/tournaments/{tournament_id}/signup-questions", T, MANAGERS,
-        json={"questions": ["Neu?"]}),
+        json={"questions": [{"kind": "text", "text_de": "Neu?", "text_en": "New?"}]}),
     Row("r67", "GET", "/tournaments/{tournament_id}/signup-answers", T, MANAGERS),
 ]
 

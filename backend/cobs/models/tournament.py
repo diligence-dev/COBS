@@ -111,7 +111,7 @@ class TournamentTeamMember(TimestampMixin, Base):
 
 
 class SignupQuestion(Base):
-    """A question a player must answer when signing up."""
+    """A question a player answers when signing up."""
 
     __tablename__ = "tournament_signup_questions"
 
@@ -120,7 +120,14 @@ class SignupQuestion(Base):
         ForeignKey("tournaments.id", ondelete="CASCADE")
     )
     position: Mapped[int] = mapped_column(Integer)
-    text: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(20), default="text")
+    text_de: Mapped[str] = mapped_column(String(200))
+    text_en: Mapped[str] = mapped_column(String(200))
+    help_de: Mapped[str] = mapped_column(Text, default="")
+    help_en: Mapped[str] = mapped_column(Text, default="")
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    # [{"de": ..., "en": ...}]; only used by kind "checkboxes".
+    options: Mapped[list] = mapped_column(JSON, default=list)
 
     tournament: Mapped["Tournament"] = relationship(back_populates="signup_questions")
 

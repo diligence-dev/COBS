@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
@@ -7,9 +7,11 @@ from cobs.models.tournament import TournamentStatus
 from cobs.schemas.common import PersonName, TournamentName, blank_to_none
 
 MaxRounds = Annotated[int, Field(ge=1, le=10)]
+# Either language may be empty; the frontend falls back to the other one.
 SignupQuestionText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    str, StringConstraints(strip_whitespace=True, max_length=200)
 ]
+SignupQuestionKind = Literal["text", "email", "checkboxes"]
 
 
 class TournamentCreate(BaseModel):
@@ -96,7 +98,9 @@ class AnswersBody(BaseModel):
     answers: list[SignupAnswerInput] = []
 
 
-class JoinTournamentRequest(AnswersBody):
+class JoinAccount(BaseModel):
+    """The account fields of a join, checked before the signup questions."""
+
     join_code: str
     username: str
     password: str
@@ -111,23 +115,53 @@ class JoinTournamentRequest(AnswersBody):
         return blank_to_none(value)
 
 
+class JoinCheckRequest(JoinAccount):
+    """What the join form sends to have its password checked early."""
+
+
+class JoinTournamentRequest(JoinAccount):
+    answers: list[SignupAnswerInput] = []
+
+
 class JoinByCodeRequest(AnswersBody):
     join_code: str
 
 
+class SignupQuestionOption(BaseModel):
+    de: str
+    en: str
+
+
+class SignupQuestionInput(BaseModel):
+    kind: SignupQuestionKind = "text"
+    text_de: SignupQuestionText
+    text_en: SignupQuestionText
+    help_de: str = ""
+    help_en: str = ""
+    required: bool = True
+    options: list[SignupQuestionOption] = []
+
+
 class SignupQuestionResponse(BaseModel):
     id: uuid.UUID
-    text: str
+    kind: SignupQuestionKind
+    text_de: str
+    text_en: str
+    help_de: str
+    help_en: str
+    required: bool
+    options: list[SignupQuestionOption]
 
     model_config = {"from_attributes": True}
 
 
 class SignupQuestionsUpdate(BaseModel):
-    questions: list[SignupQuestionText]
+    questions: list[SignupQuestionInput]
 
 
 class SignupAnswerResponse(BaseModel):
-    question: str
+    question_de: str
+    question_en: str
     text: str
 
 

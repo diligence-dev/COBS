@@ -21,6 +21,16 @@ vi.mock("../hooks/useAuth", () => ({
 
 const mockFetch = vi.mocked(apiFetch);
 const htmlName = "<img src=x onerror=alert(1)>";
+const consentQuestion = {
+  id: "q1",
+  kind: "checkboxes" as const,
+  text_de: "Datenverarbeitung",
+  text_en: "Data processing",
+  help_de: "",
+  help_en: "",
+  required: true,
+  options: [{ de: "Ich stimme zu", en: "I consent" }],
+};
 
 beforeEach(() => {
   authUser = null;
@@ -64,24 +74,124 @@ describe("JoinPage", () => {
     expect(setToken).toHaveBeenCalledWith("tok");
   });
 
-  it("asks the signup questions of the join code and sends the answers", async () => {
+  it("asks the signup questions in a second step and sends the answers", async () => {
     mockFetch.mockImplementation(async (path: string) =>
       path.startsWith("/tournaments/join-questions")
-        ? [{ id: "q1", text: "Womit spielst du?" }]
+        ? [{
+          id: "q1",
+          kind: "text",
+          text_de: "Womit spielst du?",
+          text_en: "What do you play?",
+          help_de: "",
+          help_en: "",
+          required: true,
+          options: [],
+        }]
         : { access_token: "tok" }
     );
     renderWithProviders(<JoinPage />);
 
     await userEvent.type(screen.getByLabelText(de.join.joinCode, { exact: false }), "abcd1234");
-    await userEvent.type(await screen.findByLabelText("Womit spielst du?", { exact: false }), "Burn");
     await userEvent.type(screen.getByLabelText(de.join.username, { exact: false }), "neu");
     await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    // Nothing is fetched while typing: the questions only come with the submit.
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    // The first submit only loads the questions; the player is not added yet.
+    const question = await screen.findByLabelText("Womit spielst du?", { exact: false });
+    expect(mockFetch.mock.calls.some(([path]) => path === "/tournaments/join")).toBe(false);
+
+    await userEvent.type(question, "Burn");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
 
     await waitFor(() => expect(setToken).toHaveBeenCalledWith("tok"));
     const call = mockFetch.mock.calls.find(([path]) => path === "/tournaments/join");
     const body = JSON.parse(call![1]!.body as string);
     expect(body.answers).toEqual([{ question_id: "q1", text: "Burn" }]);
+  });
+
+  it("checks the password before it shows the signup questions", async () => {
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) {
+        return [{
+          id: "q1",
+          kind: "text",
+          text_de: "Womit spielst du?",
+          text_en: "What do you play?",
+          help_de: "",
+          help_en: "",
+          required: true,
+          options: [],
+        }];
+      }
+      if (path === "/tournaments/join-check") throw new ApiError(422, "password: mindestens 8 Zeichen");
+      return { access_token: "tok" };
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("Neu", "kurz");
+
+    // The error belongs to the form page the password was typed on.
+    expect(await screen.findByText("Passwort: mindestens 8 Zeichen")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Womit spielst du?", { exact: false })).toBeNull();
+    expect(mockFetch.mock.calls.some(([path]) => path === "/tournaments/join")).toBe(false);
+  });
+
+  it("goes back to the form without losing the typed values", async () => {
+    mockFetch.mockImplementation(async (path: string) =>
+      path.startsWith("/tournaments/join-questions")
+        ? [{
+          id: "q1",
+          kind: "text",
+          text_de: "Womit spielst du?",
+          text_en: "What do you play?",
+          help_de: "",
+          help_en: "",
+          required: true,
+          options: [],
+        }]
+        : { access_token: "tok" }
+    );
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+    await screen.findByLabelText("Womit spielst du?", { exact: false });
+
+    await userEvent.click(screen.getByRole("button", { name: de.common.back }));
+
+    expect(screen.getByLabelText(de.join.joinCode, { exact: false })).toHaveValue("ABCD1234");
+    expect(screen.getByLabelText(de.join.username, { exact: false })).toHaveValue("neu");
+    expect(screen.queryByLabelText("Womit spielst du?", { exact: false })).toBeNull();
+    expect(mockFetch.mock.calls.some(([path]) => path === "/tournaments/join")).toBe(false);
+  });
+
+  it("names the unanswered question below the join button and marks its field", async () => {
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return [consentQuestion];
+      if (path === "/tournaments/join") return { access_token: "tok" };
+      return undefined;
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+    const consent = await screen.findByRole("checkbox", { name: "Ich stimme zu" });
+    const joinButton = screen.getByRole("button", { name: de.join.joinButton });
+    await userEvent.click(joinButton);
+
+    // The message is right below the button that was clicked, not above the fields.
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(de.join.answersMissing.replace("{{questions}}", consentQuestion.text_de));
+    expect(joinButton.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(de.join.answerRequired)).toBeInTheDocument();
+    expect(mockFetch.mock.calls.some(([path]) => path === "/tournaments/join")).toBe(false);
+
+    await userEvent.click(consent);
+    await userEvent.click(joinButton);
+
+    await waitFor(() => expect(setToken).toHaveBeenCalledWith("tok"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the server message with the form's field label when the input is rejected", async () => {

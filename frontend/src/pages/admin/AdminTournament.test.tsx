@@ -600,12 +600,21 @@ describe("AdminTournament players", () => {
   it("shows a player's signup answers", async () => {
     tournament = {
       ...tournamentBase,
-      signup_questions: [{ id: "q1", text: "Womit spielst du?" }],
+      signup_questions: [{
+        id: "q1",
+        kind: "text",
+        text_de: "Womit spielst du?",
+        text_en: "What do you play?",
+        help_de: "",
+        help_en: "",
+        required: true,
+        options: [],
+      }],
     };
     signupAnswers = [{
       tournament_player_id: "tp1",
       username: "max",
-      answers: [{ question: "Womit spielst du?", text: "Burn" }],
+      answers: [{ question_de: "Womit spielst du?", question_en: "What do you play?", text: "Burn" }],
     }];
     const user = await openPlayersTab();
     await user.click(await screen.findByRole("button", { name: de.adminTournament.showAnswers }));

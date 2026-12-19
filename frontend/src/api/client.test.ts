@@ -170,6 +170,17 @@ describe("apiFetch", () => {
     expect(nav.assign).not.toHaveBeenCalled();
   });
 
+  it("401 on /tournaments/join-check leaves the session alone", async () => {
+    const nav = spyNavigation();
+    window.history.pushState({}, "", "/tournament/t1");
+    localStorage.setItem("token", "still-valid");
+    stubFetch(jsonResponse({ detail: "Invalid password" }, 401));
+    const err = await apiFetch("/tournaments/join-check", { method: "POST" }).catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(401);
+    expect(localStorage.getItem("token")).toBe("still-valid");
+    expect(nav.assign).not.toHaveBeenCalled();
+  });
+
   it("401 on a join link's account form leaves the session alone", async () => {
     const nav = spyNavigation();
     window.history.pushState({}, "", "/tournament/t1");

@@ -85,8 +85,9 @@ async def add_player_to_tournament(
     """Return (player, newly created). Only flushes; the caller commits.
 
     A new player gets a NEUTRAL vote for every cube of the tournament and must
-    have an answer for every signup question. On a name collision the session
-    is rolled back before the 409 is raised.
+    answer every required signup question; optional ones may be omitted or left
+    blank. On a name collision the session is rolled back before the 409 is
+    raised.
     """
     existing = await find_player(db, tournament.id, user.id)
     if existing is not None:
@@ -103,15 +104,18 @@ async def add_player_to_tournament(
     questions = await signup_questions(db, tournament.id)
     answers_by_question = {answer.question_id: answer.text for answer in answers}
     for question in questions:
-        if question.id not in answers_by_question:
-            await db.rollback()
-            raise HTTPException(
-                status_code=422, detail="Bitte alle Anmeldefragen beantworten"
-            )
+        text = answers_by_question.get(question.id, "")
+        if not text.strip():
+            if question.required:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=422, detail="Bitte alle Anmeldefragen beantworten"
+                )
+            continue
         db.add(SignupAnswer(
             question_id=question.id,
             tournament_player_id=tp.id,
-            text=answers_by_question[question.id],
+            text=text,
         ))
 
     tc_result = await db.execute(

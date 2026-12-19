@@ -1,7 +1,7 @@
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel as PydanticBaseModel
 
 from cobs.logic.ws_manager import manager
@@ -45,6 +45,7 @@ from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
+    JoinCheckRequest,
     JoinTournamentRequest,
     PlayerSignupAnswers,
     SignupAnswerResponse,
@@ -201,6 +202,31 @@ async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     if tournament_id is None:
         raise HTTPException(status_code=404, detail="Invalid join code")
     return await signup_questions(db, tournament_id)
+
+
+@router.post("/join-check", status_code=204)
+async def join_check(body: JoinCheckRequest, db: AsyncSession = Depends(get_db)):
+    """Check the account fields before the signup questions are answered.
+
+    A new account would only be created by the join itself, so the row the
+    check creates is rolled back; an existing account has its password checked.
+    """
+    result = await db.execute(
+        select(Tournament).where(Tournament.join_code == body.join_code.upper())
+    )
+    tournament = result.scalar_one_or_none()
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Invalid join code")
+    if tournament.status == TournamentStatus.FINISHED:
+        raise HTTPException(status_code=400, detail="Tournament is finished")
+
+    try:
+        await resolve_account(
+            db, body.username, body.password, body.first_name, body.last_name
+        )
+    finally:
+        await db.rollback()
+    return Response(status_code=204)
 
 
 @router.get("/{tournament_id}", response_model=TournamentDetailResponse)
@@ -498,8 +524,18 @@ async def set_signup_questions(
         await db.delete(question)
     await db.flush()
     questions = [
-        SignupQuestion(tournament_id=tournament_id, position=position, text=text)
-        for position, text in enumerate(body.questions)
+        SignupQuestion(
+            tournament_id=tournament_id,
+            position=position,
+            kind=question.kind,
+            text_de=question.text_de,
+            text_en=question.text_en,
+            help_de=question.help_de,
+            help_en=question.help_en,
+            required=question.required,
+            options=[option.model_dump() for option in question.options],
+        )
+        for position, question in enumerate(body.questions)
     ]
     db.add_all(questions)
     await db.commit()
@@ -520,7 +556,8 @@ async def signup_answers(
         select(
             TournamentPlayer.id,
             User.username,
-            SignupQuestion.text,
+            SignupQuestion.text_de,
+            SignupQuestion.text_en,
             SignupAnswer.text,
         )
         .join(User, User.id == TournamentPlayer.user_id)
@@ -530,13 +567,13 @@ async def signup_answers(
         .order_by(TournamentPlayer.created_at, SignupQuestion.position)
     )
     by_player: dict[uuid.UUID, PlayerSignupAnswers] = {}
-    for player_id, username, question, text in result.all():
+    for player_id, username, text_de, text_en, text in result.all():
         if player_id not in by_player:
             by_player[player_id] = PlayerSignupAnswers(
                 tournament_player_id=player_id, username=username, answers=[]
             )
         by_player[player_id].answers.append(
-            SignupAnswerResponse(question=question, text=text)
+            SignupAnswerResponse(question_de=text_de, question_en=text_en, text=text)
         )
     return list(by_player.values())
 

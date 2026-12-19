@@ -123,6 +123,49 @@ class TestAuthValidation:
         )
         assert r.status_code == 200
 
+    async def test_join_check_rejects_short_password_for_new_account(
+        self, client: AsyncClient
+    ):
+        code = await _join_code(client)
+        r = await client.post(
+            "/tournaments/join-check",
+            json={"join_code": code, "username": "Max", "password": "1234567"},
+        )
+        assert r.status_code == 422
+        assert "password" in r.json()["detail"]
+
+    async def test_join_check_accepts_existing_short_password(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        await _add_legacy_user(db_session, "Max ", "pw")
+        code = await _join_code(client)
+        r = await client.post(
+            "/tournaments/join-check",
+            json={"join_code": code, "username": "Max ", "password": "pw"},
+        )
+        assert r.status_code == 204, r.text
+
+    async def test_join_check_rejects_wrong_password(self, client: AsyncClient):
+        await client.post("/auth/register", json={"username": "Max", "password": PW, **NAMES})
+        code = await _join_code(client)
+        r = await client.post(
+            "/tournaments/join-check",
+            json={"join_code": code, "username": "Max", "password": "falsch-123"},
+        )
+        assert r.status_code == 401
+        assert r.json()["detail"] == "Invalid password"
+
+    async def test_join_check_creates_no_account(self, client: AsyncClient):
+        code = await _join_code(client)
+        r = await client.post(
+            "/tournaments/join-check",
+            json={"join_code": code, "username": "Max", "password": PW, **NAMES},
+        )
+        assert r.status_code == 204, r.text
+
+        login = await client.post("/auth/login", json={"username": "Max", "password": PW})
+        assert login.status_code == 401
+
 
 class TestPaddedLegacyNames:
     async def test_register_rejected_when_padded_legacy_name_exists(
