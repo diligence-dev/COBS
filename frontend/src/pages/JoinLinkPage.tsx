@@ -6,9 +6,11 @@ import {
 import { IconAlertCircle, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
-import type { JoinLinkInfo } from "../api/types";
-import { SignupQuestionFields, toSignupAnswers, type SignupAnswers } from "../components/SignupQuestionFields";
+import type { JoinLinkInfo, SignupAnswerInput } from "../api/types";
+import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
+import { toSignupAnswers } from "../components/SignupQuestionFields";
 import { useAuth } from "../hooks/useAuth";
+import { useSignupFlow } from "../hooks/useSignupFlow";
 import { describeFailure } from "../utils/errors";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -21,6 +23,9 @@ const STATUS_COLORS: Record<string, string> = {
 interface TokenResponse {
   access_token: string;
 }
+
+/** The identity the player chose; the questions step then joins with it. */
+type JoinKind = "guest" | "account" | "me";
 
 type Loaded =
   | { state: "loading" }
@@ -38,16 +43,15 @@ export function JoinLinkPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user, setToken, logout, loading: authLoading } = useAuth();
+  const signup = useSignupFlow(t("joinLink.failed"));
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [guestName, setGuestName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [answers, setAnswers] = useState<SignupAnswers>({});
+  const [kind, setKind] = useState<JoinKind>("guest");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,17 +92,9 @@ export function JoinLinkPage() {
 
   /** Runs one way of joining; a token from the server becomes the session. */
   const join = async (request: () => Promise<string | null>) => {
-    setError("");
-    setBusy(true);
-    try {
-      const newToken = await request();
-      if (newToken) await setToken(newToken);
-      navigate(`/tournament/${info.tournament_id}`);
-    } catch (err) {
-      setError(describeFailure(err, t("joinLink.failed"), t));
-    } finally {
-      setBusy(false);
-    }
+    const newToken = await request();
+    if (newToken) await setToken(newToken);
+    navigate(`/tournament/${info.tournament_id}`);
   };
 
   const post = async (path: string, body?: unknown) =>
@@ -107,23 +103,28 @@ export function JoinLinkPage() {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  const joinAsGuest = (e: React.FormEvent) => {
-    e.preventDefault();
-    void join(async () =>
-      (await post("/guests", { username: guestName, answers: toSignupAnswers(answers) })).access_token
-    );
-  };
-
-  const joinWithAccount = (e: React.FormEvent) => {
-    e.preventDefault();
+  /** The request body of the chosen way of joining. */
+  const joinRequest = (chosen: JoinKind, answers: SignupAnswerInput[]) => {
+    if (chosen === "guest") return post("/guests", { username: guestName, answers });
+    if (chosen === "me") return post("/me", { answers });
     // Names are only needed for a new account; empty ones are left out.
-    const body = {
-      username, password,
-      answers: toSignupAnswers(answers),
+    return post("/account", {
+      username, password, answers,
       ...(firstName.trim() ? { first_name: firstName } : {}),
       ...(lastName.trim() ? { last_name: lastName } : {}),
-    };
-    void join(async () => (await post("/account", body)).access_token);
+    });
+  };
+
+  /** The form first shows the questions; only the questions step joins. */
+  const submit = (chosen: JoinKind) => {
+    setKind(chosen);
+    if (signup.step === "form") {
+      if (signup.begin(info.signup_questions)) return;
+    } else if (!signup.complete()) {
+      return;
+    }
+    void signup.run(async () =>
+      join(async () => (await joinRequest(chosen, toSignupAnswers(signup.answers))).access_token));
   };
 
   return (
@@ -135,87 +136,89 @@ export function JoinLinkPage() {
           {info.is_casual && <Text size="sm" c="dimmed">{t("joinLink.casualHint")}</Text>}
         </Stack>
 
-        {error && <Alert color="red" icon={<IconAlertCircle size={16} />}>{error}</Alert>}
-
-        {ownGuest && (
-          <Button fullWidth size="md" loading={busy}
-            onClick={() => navigate(`/tournament/${info.tournament_id}`)}>
-            {t("joinLink.continueAs", { name: ownGuest.username })}
-          </Button>
-        )}
-
-        {account && info.signup_questions.length > 0 && (
-          <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
-        )}
-        {account && (
-          <Button fullWidth size="md" loading={busy}
-            onClick={() => void join(async () => {
-              await post("/me", { answers: toSignupAnswers(answers) });
-              return null;
-            })}>
-            {t("joinLink.joinAs", { name: account.username })}
-          </Button>
-        )}
-        {account && (
-          <Button variant="subtle" size="sm" onClick={logout} disabled={busy}>{t("joinLink.notYou")}</Button>
-        )}
-
-        {loggedOut && info.is_casual && (info.registration_open ? (
+        {signup.step === "questions" ? (
           <Paper withBorder p="md" radius="md">
-            <form onSubmit={joinAsGuest}>
-              <Stack>
-                <TextInput label={t("joinLink.yourName")} size="md" required maxLength={50}
-                  value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-                <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
-                <Button type="submit" fullWidth size="md" loading={busy}>{t("joinLink.joinAsGuest")}</Button>
-              </Stack>
-            </form>
+            <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
+              missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
+              submitLabel={t("join.joinButton")} onAnswersChange={signup.changeAnswers}
+              onBack={signup.back} onSubmit={() => submit(kind)} />
           </Paper>
         ) : (
-          <Text>{t("joinLink.closed")}</Text>
-        ))}
+          <>
+            {signup.error && <Alert color="red" icon={<IconAlertCircle size={16} />}>{signup.error}</Alert>}
 
-        {!account && info.is_casual && info.guests.length > 0 && (
-          <Stack gap="xs">
-            <Divider label={t("joinLink.alreadyIn")} labelPosition="center" />
-            <Text size="sm" c="dimmed" ta="center">{t("joinLink.ownNameOnly")}</Text>
-            {info.guests.map((guest) => (
-              <Button key={guest.tournament_player_id} fullWidth size="md" variant="light" disabled={busy}
-                onClick={() => void join(async () =>
-                  (await post(`/guests/${guest.tournament_player_id}/session`)).access_token)}>
-                {guest.username}
+            {ownGuest && (
+              <Button fullWidth size="md" loading={signup.loading}
+                onClick={() => navigate(`/tournament/${info.tournament_id}`)}>
+                {t("joinLink.continueAs", { name: ownGuest.username })}
               </Button>
+            )}
+
+            {account && (
+              <Button fullWidth size="md" loading={signup.loading} onClick={() => submit("me")}>
+                {t("joinLink.joinAs", { name: account.username })}
+              </Button>
+            )}
+            {account && (
+              <Button variant="subtle" size="sm" onClick={logout} disabled={signup.loading}>{t("joinLink.notYou")}</Button>
+            )}
+
+            {loggedOut && info.is_casual && (info.registration_open ? (
+              <Paper withBorder p="md" radius="md">
+                <form onSubmit={(e) => { e.preventDefault(); submit("guest"); }}>
+                  <Stack>
+                    <TextInput label={t("joinLink.yourName")} size="md" required maxLength={50}
+                      value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                    <Button type="submit" fullWidth size="md" loading={signup.loading}>{t("joinLink.joinAsGuest")}</Button>
+                  </Stack>
+                </form>
+              </Paper>
+            ) : (
+              <Text>{t("joinLink.closed")}</Text>
             ))}
-          </Stack>
-        )}
 
-        {!account && info.is_casual && (
-          <Button fullWidth size="md" variant="subtle" onClick={() => setAccountOpen((open) => !open)}
-            rightSection={accountOpen ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}
-            aria-expanded={accountOpen}>
-            {t("joinLink.haveAccount")}
-          </Button>
-        )}
-
-        {accountFormShown && (
-          <Paper withBorder p="md" radius="md">
-            <form onSubmit={joinWithAccount}>
-              <Stack>
-                <TextInput label={t("join.username")} size="md" required maxLength={50}
-                  value={username} onChange={(e) => setUsername(e.target.value)} />
-                <PasswordInput label={t("join.password")} description={t("join.passwordDescription")} size="md"
-                  required value={password} onChange={(e) => setPassword(e.target.value)} />
-                <TextInput label={t("profile.firstName")} description={t("join.namesOnlyNew")} size="md"
-                  autoComplete="given-name" maxLength={100}
-                  value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-                <TextInput label={t("profile.lastName")} description={t("join.namesOnlyNew")} size="md"
-                  autoComplete="family-name" maxLength={100}
-                  value={lastName} onChange={(e) => setLastName(e.target.value)} />
-                <SignupQuestionFields questions={info.signup_questions} answers={answers} onChange={setAnswers} />
-                <Button type="submit" fullWidth size="md" loading={busy}>{t("joinLink.joinWithAccount")}</Button>
+            {!account && info.is_casual && info.guests.length > 0 && (
+              <Stack gap="xs">
+                <Divider label={t("joinLink.alreadyIn")} labelPosition="center" />
+                <Text size="sm" c="dimmed" ta="center">{t("joinLink.ownNameOnly")}</Text>
+                {info.guests.map((guest) => (
+                  <Button key={guest.tournament_player_id} fullWidth size="md" variant="light" disabled={signup.loading}
+                    onClick={() => void signup.run(() => join(async () =>
+                      (await post(`/guests/${guest.tournament_player_id}/session`)).access_token))}>
+                    {guest.username}
+                  </Button>
+                ))}
               </Stack>
-            </form>
-          </Paper>
+            )}
+
+            {!account && info.is_casual && (
+              <Button fullWidth size="md" variant="subtle" onClick={() => setAccountOpen((open) => !open)}
+                rightSection={accountOpen ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}
+                aria-expanded={accountOpen}>
+                {t("joinLink.haveAccount")}
+              </Button>
+            )}
+
+            {accountFormShown && (
+              <Paper withBorder p="md" radius="md">
+                <form onSubmit={(e) => { e.preventDefault(); submit("account"); }}>
+                  <Stack>
+                    <TextInput label={t("join.username")} size="md" required maxLength={50}
+                      value={username} onChange={(e) => setUsername(e.target.value)} />
+                    <PasswordInput label={t("join.password")} description={t("join.passwordDescription")} size="md"
+                      required value={password} onChange={(e) => setPassword(e.target.value)} />
+                    <TextInput label={t("profile.firstName")} description={t("join.namesOnlyNew")} size="md"
+                      autoComplete="given-name" maxLength={100}
+                      value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+                    <TextInput label={t("profile.lastName")} description={t("join.namesOnlyNew")} size="md"
+                      autoComplete="family-name" maxLength={100}
+                      value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                    <Button type="submit" fullWidth size="md" loading={signup.loading}>{t("joinLink.joinWithAccount")}</Button>
+                  </Stack>
+                </form>
+              </Paper>
+            )}
+          </>
         )}
       </Stack>
     </Container>
