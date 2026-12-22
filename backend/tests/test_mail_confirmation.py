@@ -268,6 +268,33 @@ async def test_join_link_info_reports_email_required(client):
     assert r.json()["email_required"] is True
 
 
+async def test_manager_lists_and_deletes_pending(client, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    r = await client.get(f"/tournaments/{tid}/pending-signups", headers=ah)
+    assert [p["username"] for p in r.json()] == ["Anna"]
+    assert set(r.json()[0]) == {"id", "username", "email", "expires_at"}
+    pid = r.json()[0]["id"]
+    assert (await client.delete(f"/tournaments/{tid}/pending-signups/{pid}", headers=ah)).status_code == 204
+    assert (await client.get(f"/tournaments/{tid}/pending-signups", headers=ah)).json() == []
+    # the name is free again: the same name stages again, even with another password
+    again = await staged(client, tid, token, password="another-pass-1")
+    assert again["email"] == "anna@example.com"
+
+
+async def test_pending_list_is_manager_only(client, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    reg = await client.post("/auth/register", json={
+        "username": "Player", "password": PW, "first_name": "P", "last_name": "Q"})
+    ph = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    assert (await client.get(f"/tournaments/{tid}/pending-signups", headers=ph)).status_code == 403
+
+
 async def test_me_returns_email(client, db_session):
     reg = await client.post("/auth/register", json={
         "username": "Dora", "password": PW, "first_name": "D", "last_name": "E"})

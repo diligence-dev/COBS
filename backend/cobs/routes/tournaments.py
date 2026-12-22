@@ -1,5 +1,6 @@
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel as PydanticBaseModel
@@ -32,6 +33,7 @@ from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
 from cobs.models.draft import Draft
+from cobs.models.pending import PendingSignup
 from cobs.models.tournament import (
     SignupAnswer,
     SignupQuestion,
@@ -45,7 +47,7 @@ from cobs.models.vote import CubeVote, VoteType
 from cobs.routes.auth import find_user_by_login_name, validate_new_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
-from cobs.schemas.signup import PendingSignupResponse
+from cobs.schemas.signup import PendingSignupInfo, PendingSignupResponse
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
     JoinCheckRequest,
@@ -708,6 +710,41 @@ async def add_cube_to_tournament(
 
     await db.commit()
     return {"ok": True}
+
+
+@router.get(
+    "/{tournament_id}/pending-signups",
+    response_model=list[PendingSignupInfo],
+)
+async def list_pending_signups(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(PendingSignup)
+        .where(
+            PendingSignup.tournament_id == tournament_id,
+            PendingSignup.expires_at > datetime.now(timezone.utc),
+        )
+        .order_by(PendingSignup.created_at)
+    )
+    return result.scalars().all()
+
+
+@router.delete("/{tournament_id}/pending-signups/{pending_id}", status_code=204)
+async def delete_pending_signup(
+    tournament_id: uuid.UUID,
+    pending_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    pending = await db.get(PendingSignup, pending_id)
+    if pending is None or pending.tournament_id != tournament_id:
+        raise HTTPException(status_code=404, detail="Pending signup not found")
+    await db.delete(pending)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)
