@@ -137,6 +137,7 @@ async def build_user_response(db: AsyncSession, user: User) -> UserResponse:
         username=user.username,
         first_name=user.first_name,
         last_name=user.last_name,
+        email=user.email,
         is_sysadmin=access.is_sysadmin,
         is_guest=user.is_guest,
         guest_tournament_id=user.guest_tournament_id,

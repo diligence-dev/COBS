@@ -12,7 +12,12 @@ from cobs.logic.players import (
     signup_questions,
     validate_answers,
 )
-from cobs.logic.signup_links import normalize_email, signup_token
+from cobs.logic.signup_links import (
+    normalize_email,
+    pending_id_from_token,
+    signup_token,
+    token_matches,
+)
 from cobs.models.pending import PendingSignup
 from cobs.models.tournament import Tournament
 from cobs.models.user import User
@@ -29,6 +34,16 @@ async def delete_expired(db: AsyncSession) -> int:
     now = datetime.now(timezone.utc)
     result = await db.execute(delete(PendingSignup).where(PendingSignup.expires_at < now))
     return result.rowcount
+
+
+async def load_pending_by_token(db: AsyncSession, token: str) -> PendingSignup:
+    pending_id = pending_id_from_token(token)
+    if pending_id is None:
+        raise HTTPException(status_code=404, detail="Link ungültig")
+    pending = await db.get(PendingSignup, pending_id)
+    if pending is None or not token_matches(token, pending):
+        raise HTTPException(status_code=404, detail="Link ungültig")
+    return pending
 
 
 def confirmed_with(user: User | None, email: str | None) -> bool:

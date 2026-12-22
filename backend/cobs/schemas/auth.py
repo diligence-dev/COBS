@@ -49,6 +49,7 @@ class UserResponse(BaseModel):
     username: str
     first_name: str | None = None
     last_name: str | None = None
+    email: str | None = None
     is_sysadmin: bool
     is_guest: bool = False
     guest_tournament_id: uuid.UUID | None = None

@@ -1,9 +1,11 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from cobs.logic.pending import CONFIRMATION_FAILED
 from cobs.logic.players import NAME_TAKEN_IN_TOURNAMENT
+from cobs.models.draft import Draft
 from cobs.models.pending import PendingSignup
 from cobs.models.user import User
 from tests.conftest import PW
@@ -152,3 +154,92 @@ async def test_confirmed_account_with_same_address_joins_instantly(client, db_se
         "join_code": code, "username": "Clara", "password": PW,
         "first_name": "C", "last_name": "D", "email": "Clara@Example.com"})
     assert r.status_code == 200 and "access_token" in r.json()
+
+
+async def test_confirm_creates_player_answers_votes_and_mails(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    link = mail["confirmations"][-1]["token"] if (await staged(client, tid, token)) else None
+    r = await client.post(f"/signup-confirmations/{link}")
+    assert r.status_code == 200 and r.json()["tournament_id"] == tid
+    me = await client.get("/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+    assert me.json()["username"] == "Anna" and me.json()["email"] == "anna@example.com"
+    players = (await client.get(f"/tournaments/{tid}")).json()["players"]
+    assert [p["username"] for p in players] == ["Anna"]
+    assert [m["to"] for m in mail["completions"]] == ["anna@example.com"]
+    assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
+
+
+async def test_second_confirm_is_404(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    link = mail["confirmations"][-1]["token"]
+    first = await client.post(f"/signup-confirmations/{link}")
+    assert first.status_code == 200
+    second = await client.post(f"/signup-confirmations/{link}")
+    assert second.status_code == 404
+    assert second.json()["detail"] == "Link ungültig"
+    assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
+
+
+async def test_expired_row_is_410_with_naive_datetime(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    link = mail["confirmations"][-1]["token"]
+    naive_past = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+    await db_session.execute(
+        text("UPDATE pending_signups SET expires_at = :when"),
+        {"when": naive_past.strftime("%Y-%m-%d %H:%M:%S.%f")},
+    )
+    await db_session.commit()
+    r = await client.post(f"/signup-confirmations/{link}")
+    assert r.status_code == 410
+    assert r.json()["detail"] == "Link ist abgelaufen"
+    assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
+
+
+async def test_token_of_other_row_is_404(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token, username="Anna", email="anna@example.com")
+    link_a = mail["confirmations"][-1]["token"]
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    row_b = await db_session.scalar(
+        select(PendingSignup).where(PendingSignup.username_key == "bea")
+    )
+    mac_a = link_a.split(".", 1)[1]
+    r = await client.post(f"/signup-confirmations/{row_b.id}.{mac_a}")
+    assert r.status_code == 404
+    assert len((await db_session.execute(select(PendingSignup))).scalars().all()) == 2
+
+
+async def test_confirm_when_closed_is_400_and_drops_row(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    link = mail["confirmations"][-1]["token"]
+    db_session.add(Draft(tournament_id=uuid.UUID(tid), round_number=1))
+    await db_session.commit()
+    r = await client.post(f"/signup-confirmations/{link}")
+    assert r.status_code == 400 and r.json()["detail"] == "Anmeldung ist geschlossen"
+    assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
+    assert mail["completions"] == []
+
+
+async def test_tampered_token_is_404(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    link = mail["confirmations"][-1]["token"]
+    id_part, mac = link.split(".", 1)
+    r = await client.post(f"/signup-confirmations/{id_part}.{'A' * len(mac)}")
+    assert r.status_code == 404
+    assert len((await db_session.execute(select(PendingSignup))).scalars().all()) == 1
