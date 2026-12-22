@@ -6,7 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cobs.auth.jwt import hash_password, verify_password
 from cobs.logic import mail
-from cobs.logic.players import NAME_TAKEN_IN_TOURNAMENT, signup_questions, validate_answers
+from cobs.logic.players import (
+    NAME_TAKEN_IN_TOURNAMENT,
+    name_taken_in_tournament,
+    signup_questions,
+    validate_answers,
+)
 from cobs.logic.signup_links import normalize_email, signup_token
 from cobs.models.pending import PendingSignup
 from cobs.models.tournament import Tournament
@@ -51,6 +56,9 @@ async def start_pending(
     rolled back and nothing is left behind.
     """
     await delete_expired(db)
+
+    if await name_taken_in_tournament(db, tournament.id, username):
+        raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
     # Resolve the account without creating anything.
     user = await find_user_by_login_name(db, username)
