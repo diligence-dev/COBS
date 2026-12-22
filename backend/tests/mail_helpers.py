@@ -15,7 +15,9 @@ async def make_mail_tournament(client: AsyncClient, ah: dict, *, hours: int = 48
 
     Returns (tournament_id, join_token).
     """
-    cube_resp = await client.post("/cubes", json={"name": "Mail Cube"}, headers=ah)
+    cube_resp = await client.post(
+        "/cubes", json={"name": f"Mail Cube {uuid.uuid4().hex[:8]}"}, headers=ah
+    )
     assert cube_resp.status_code == 201, cube_resp.text
     cube_id = cube_resp.json()["id"]
 

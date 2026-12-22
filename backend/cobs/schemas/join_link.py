@@ -41,5 +41,9 @@ class AccountJoinRequest(AnswersBody):
         return blank_to_none(value)
 
 
+class LoggedInJoinRequest(AnswersBody):
+    email: str | None = None
+
+
 class JoinLinkToken(BaseModel):
     join_token: str

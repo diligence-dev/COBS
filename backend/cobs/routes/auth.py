@@ -68,6 +68,37 @@ async def username_taken(db: AsyncSession, username: str) -> bool:
     return result.first() is not None
 
 
+async def validate_new_account(
+    db: AsyncSession,
+    username: str,
+    password: str,
+    first_name: str | None,
+    last_name: str | None,
+) -> None:
+    """Validate that a new account can be created with the given data.
+
+    Raises the same 422/401 errors as the new-account branch of
+    /auth/register and the join path."""
+    username = username.strip()
+    if not 1 <= len(username) <= 50:
+        raise HTTPException(status_code=422, detail="username: 1 bis 50 Zeichen")
+    if len(password) < 8:
+        raise HTTPException(status_code=422, detail="password: mindestens 8 Zeichen")
+    missing = [
+        field
+        for field, value in (("first_name", first_name), ("last_name", last_name))
+        if value is None
+    ]
+    if missing:
+        raise HTTPException(
+            status_code=422, detail="; ".join(f"{f}: Field required" for f in missing)
+        )
+    # The name belongs to an account we could not pick unambiguously
+    # (e.g. legacy "Max " and " Max"): never create a second one.
+    if await username_taken(db, username):
+        raise HTTPException(status_code=401, detail="Invalid password")
+
+
 @router.post("/register", response_model=TokenResponse, status_code=201)
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     if await username_taken(db, body.username):

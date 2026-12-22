@@ -16,8 +16,7 @@ from cobs.logic.signup_links import normalize_email, signup_token
 from cobs.models.pending import PendingSignup
 from cobs.models.tournament import Tournament
 from cobs.models.user import User
-from cobs.routes.auth import find_user_by_login_name
-from cobs.routes.tournaments import validate_new_account
+from cobs.routes.auth import find_user_by_login_name, validate_new_account
 
 CONFIRMATION_FAILED = (
     "Die Bestätigungsmail konnte nicht verschickt werden. "
@@ -44,16 +43,18 @@ async def start_pending(
     tournament: Tournament,
     *,
     username: str,
-    password: str,
+    password: str = "",
     first_name: str | None,
     last_name: str | None,
     email: str | None,
     answers: list,
+    user: User | None = None,
 ) -> PendingSignup:
     """Stage a signup, reserve the name and send a confirmation mail.
 
-    Only flushes; the caller commits. On mail failure the transaction is
-    rolled back and nothing is left behind.
+    `user` is the authenticated account for logged-in join paths; a public
+    caller passes its password instead. Only flushes; the caller commits. On
+    mail failure the transaction is rolled back and nothing is left behind.
     """
     await delete_expired(db)
 
@@ -61,9 +62,11 @@ async def start_pending(
         raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
     # Resolve the account without creating anything.
-    user = await find_user_by_login_name(db, username)
+    authenticated = user is not None
+    if user is None:
+        user = await find_user_by_login_name(db, username)
     if user is not None:
-        if not verify_password(password, user.password_hash):
+        if not authenticated and not verify_password(password, user.password_hash):
             raise HTTPException(status_code=401, detail="Invalid password")
         user_id = user.id
         password_hash = user.password_hash
@@ -81,7 +84,7 @@ async def start_pending(
     )
 
     if existing is not None:
-        if not verify_password(password, existing.password_hash):
+        if not authenticated and not verify_password(password, existing.password_hash):
             raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
     normalized_email = normalize_email(email or "")

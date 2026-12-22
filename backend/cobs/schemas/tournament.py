@@ -121,10 +121,12 @@ class JoinCheckRequest(JoinAccount):
 
 class JoinTournamentRequest(JoinAccount):
     answers: list[SignupAnswerInput] = []
+    email: str | None = None
 
 
 class JoinByCodeRequest(AnswersBody):
     join_code: str
+    email: str | None = None
 
 
 class SignupQuestionOption(BaseModel):

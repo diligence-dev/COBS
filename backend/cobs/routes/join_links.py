@@ -31,9 +31,10 @@ from cobs.schemas.join_link import (
     GuestJoinRequest,
     JoinLinkGuest,
     JoinLinkInfo,
+    LoggedInJoinRequest,
 )
 from cobs.schemas.signup import PendingSignupResponse
-from cobs.schemas.tournament import AnswersBody, SignupAnswerInput
+from cobs.schemas.tournament import SignupAnswerInput
 
 router = APIRouter(prefix="/join-links/{token}", tags=["join-links"])
 
@@ -102,6 +103,10 @@ async def join_as_guest(
     db: AsyncSession = Depends(get_db),
 ):
     tournament = await _load(token, db)
+    if tournament.require_email:
+        raise HTTPException(
+            status_code=400, detail="Gäste können bei diesem Event nicht teilnehmen"
+        )
     if not tournament.is_casual:
         raise HTTPException(status_code=400, detail="Gäste nur in Casual-Turnieren")
     if not await registration_open(db, tournament):
@@ -210,10 +215,28 @@ async def join_with_account(
 @router.post("/me")
 async def join_logged_in(
     token: str,
-    body: AnswersBody = AnswersBody(),
+    body: LoggedInJoinRequest = LoggedInJoinRequest(),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     tournament = await _load(token, db)
+    if tournament.require_email and not confirmed_with(user, body.email):
+        row = await start_pending(
+            db,
+            tournament,
+            username=user.username,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            email=body.email,
+            answers=body.answers,
+            user=user,
+        )
+        await db.commit()
+        return JSONResponse(
+            status_code=202,
+            content=PendingSignupResponse(
+                email=row.email, expires_at=row.expires_at
+            ).model_dump(mode="json"),
+        )
     tournament_id = await _join_account(db, tournament, user, body.answers)
     return {"tournament_id": str(tournament_id)}

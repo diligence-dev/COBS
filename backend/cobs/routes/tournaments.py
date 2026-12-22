@@ -8,6 +8,7 @@ from cobs.logic.ws_manager import manager
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.responses import JSONResponse
 
 from cobs.auth import permissions
 from cobs.auth.dependencies import (
@@ -19,6 +20,7 @@ from cobs.auth.dependencies import (
 from cobs.auth.jwt import create_access_token, hash_password, verify_password
 from cobs.database import get_db
 from cobs.logic.areas import resolve_area_for_create
+from cobs.logic.pending import confirmed_with, start_pending
 from cobs.logic.players import (
     add_player_to_tournament,
     broadcast_player_joined,
@@ -40,9 +42,10 @@ from cobs.models.tournament import (
 )
 from cobs.models.user import User
 from cobs.models.vote import CubeVote, VoteType
-from cobs.routes.auth import find_user_by_login_name, username_taken
+from cobs.routes.auth import find_user_by_login_name, validate_new_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
+from cobs.schemas.signup import PendingSignupResponse
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
     JoinCheckRequest,
@@ -361,37 +364,6 @@ async def update_tournament(
     )
 
 
-async def validate_new_account(
-    db: AsyncSession,
-    username: str,
-    password: str,
-    first_name: str | None,
-    last_name: str | None,
-) -> None:
-    """Validate that a new account can be created with the given data.
-
-    Raises the same 422/401 errors as the new-account branch of
-    /auth/register and the join path."""
-    username = username.strip()
-    if not 1 <= len(username) <= 50:
-        raise HTTPException(status_code=422, detail="username: 1 bis 50 Zeichen")
-    if len(password) < 8:
-        raise HTTPException(status_code=422, detail="password: mindestens 8 Zeichen")
-    missing = [
-        field
-        for field, value in (("first_name", first_name), ("last_name", last_name))
-        if value is None
-    ]
-    if missing:
-        raise HTTPException(
-            status_code=422, detail="; ".join(f"{f}: Field required" for f in missing)
-        )
-    # The name belongs to an account we could not pick unambiguously
-    # (e.g. legacy "Max " and " Max"): never create a second one.
-    if await username_taken(db, username):
-        raise HTTPException(status_code=401, detail="Invalid password")
-
-
 async def resolve_account(
     db: AsyncSession,
     username: str,
@@ -452,6 +424,27 @@ async def join_tournament(
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Tournament is finished")
 
+    if tournament.require_email and not confirmed_with(
+        await find_user_by_login_name(db, body.username), body.email
+    ):
+        row = await start_pending(
+            db,
+            tournament,
+            username=body.username,
+            password=body.password,
+            first_name=body.first_name,
+            last_name=body.last_name,
+            email=body.email,
+            answers=body.answers,
+        )
+        await db.commit()
+        return JSONResponse(
+            status_code=202,
+            content=PendingSignupResponse(
+                email=row.email, expires_at=row.expires_at
+            ).model_dump(mode="json"),
+        )
+
     user = await resolve_account(
         db, body.username, body.password, body.first_name, body.last_name
     )
@@ -482,6 +475,25 @@ async def join_tournament_authenticated(
 
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Turnier ist beendet")
+
+    if tournament.require_email and not confirmed_with(user, body.email):
+        row = await start_pending(
+            db,
+            tournament,
+            username=user.username,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            email=body.email,
+            answers=body.answers,
+            user=user,
+        )
+        await db.commit()
+        return JSONResponse(
+            status_code=202,
+            content=PendingSignupResponse(
+                email=row.email, expires_at=row.expires_at
+            ).model_dump(mode="json"),
+        )
 
     await _check_casual_registration(db, tournament, user)
     tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
