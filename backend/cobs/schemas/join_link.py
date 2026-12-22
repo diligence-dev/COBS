@@ -32,6 +32,7 @@ class AccountJoinRequest(AnswersBody):
     # Required only when the account is new; ignored for existing accounts.
     first_name: PersonName | None = None
     last_name: PersonName | None = None
+    email: str | None = None
 
     @field_validator("first_name", "last_name", mode="before")
     @classmethod

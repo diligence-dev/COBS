@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import JSONResponse
 
 from cobs.auth.dependencies import get_current_user
-from cobs.auth.jwt import create_access_token
+from cobs.auth.jwt import create_access_token, verify_password
 from cobs.database import get_db
+from cobs.logic.pending import confirmed_with, start_pending
 from cobs.logic.players import (
     NAME_TAKEN_IN_TOURNAMENT,
     add_player_to_tournament,
@@ -21,7 +23,7 @@ from cobs.logic.players import (
 )
 from cobs.models.tournament import Tournament, TournamentPlayer, TournamentStatus
 from cobs.models.user import User
-from cobs.routes.auth import username_taken
+from cobs.routes.auth import find_user_by_login_name, username_taken
 from cobs.routes.tournaments import resolve_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import (
@@ -30,6 +32,7 @@ from cobs.schemas.join_link import (
     JoinLinkGuest,
     JoinLinkInfo,
 )
+from cobs.schemas.signup import PendingSignupResponse
 from cobs.schemas.tournament import AnswersBody, SignupAnswerInput
 
 router = APIRouter(prefix="/join-links/{token}", tags=["join-links"])
@@ -164,6 +167,36 @@ async def join_with_account(
 ):
     """Like /tournaments/join: find or create the account, then join."""
     tournament = await _load(token, db)
+
+    if tournament.require_email:
+        user = await find_user_by_login_name(db, body.username)
+        if user is not None and confirmed_with(user, body.email):
+            if not verify_password(body.password, user.password_hash):
+                raise HTTPException(status_code=401, detail="Invalid password")
+            tournament_id = await _join_account(db, tournament, user, body.answers)
+            await db.commit()
+            return TokenResponse(
+                access_token=create_access_token(str(user.id)), user_id=user.id
+            )
+
+        row = await start_pending(
+            db,
+            tournament,
+            username=body.username,
+            password=body.password,
+            first_name=body.first_name,
+            last_name=body.last_name,
+            email=body.email,
+            answers=body.answers,
+        )
+        await db.commit()
+        return JSONResponse(
+            status_code=202,
+            content=PendingSignupResponse(
+                email=row.email, expires_at=row.expires_at
+            ).model_dump(mode="json"),
+        )
+
     user = await resolve_account(
         db, body.username, body.password, body.first_name, body.last_name
     )
