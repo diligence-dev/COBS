@@ -53,6 +53,8 @@ class TournamentResponse(BaseModel):
     cube_count: int = 0
     area_id: uuid.UUID
     area_name: str
+    require_email: bool
+    confirm_expiry_hours: int
 
     model_config = {"from_attributes": True}
 
@@ -159,6 +161,11 @@ class SignupQuestionResponse(BaseModel):
 
 class SignupQuestionsUpdate(BaseModel):
     questions: list[SignupQuestionInput]
+
+
+class JoinQuestions(BaseModel):
+    questions: list[SignupQuestionResponse]
+    email_required: bool
 
 
 class SignupAnswerResponse(BaseModel):

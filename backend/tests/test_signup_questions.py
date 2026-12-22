@@ -130,7 +130,7 @@ async def test_questions_expose_all_fields(client: AsyncClient):
         "/tournaments/join-questions", params={"join_code": tournament["join_code"]}
     )
     assert public.status_code == 200, public.text
-    assert [_fields(question) for question in public.json()] == expected
+    assert [_fields(question) for question in public.json()["questions"]] == expected
 
 
 async def test_question_texts_are_stripped(client: AsyncClient):

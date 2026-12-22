@@ -93,6 +93,7 @@ async def join_link_info(token: str, db: AsyncSession = Depends(get_db)):
         registration_open=await registration_open(db, tournament),
         guests=guests,
         signup_questions=await signup_questions(db, tournament.id),
+        email_required=tournament.require_email,
     )
 
 

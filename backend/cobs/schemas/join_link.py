@@ -20,6 +20,7 @@ class JoinLinkInfo(BaseModel):
     registration_open: bool
     guests: list[JoinLinkGuest]
     signup_questions: list[SignupQuestionResponse]
+    email_required: bool
 
 
 class GuestJoinRequest(AnswersBody):

@@ -243,3 +243,41 @@ async def test_tampered_token_is_404(client, db_session, monkeypatch):
     r = await client.post(f"/signup-confirmations/{id_part}.{'A' * len(mac)}")
     assert r.status_code == 404
     assert len((await db_session.execute(select(PendingSignup))).scalars().all()) == 1
+
+
+async def test_join_questions_reports_email_required(client):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah)
+    questions = await client.put(
+        f"/tournaments/{tid}/signup-questions",
+        json={"questions": [{"kind": "text", "text_de": "Q", "text_en": "Q"}]},
+        headers=ah,
+    )
+    assert questions.status_code == 200
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    r = await client.get(f"/tournaments/join-questions?join_code={code}")
+    assert r.status_code == 200
+    assert r.json()["email_required"] is True and len(r.json()["questions"]) == 1
+
+
+async def test_join_link_info_reports_email_required(client):
+    ah = await admin_headers(client)
+    _, token = await make_mail_tournament(client, ah)
+    r = await client.get(f"/join-links/{token}")
+    assert r.status_code == 200
+    assert r.json()["email_required"] is True
+
+
+async def test_me_returns_email(client, db_session):
+    reg = await client.post("/auth/register", json={
+        "username": "Dora", "password": PW, "first_name": "D", "last_name": "E"})
+    assert reg.status_code == 201
+    user = await db_session.scalar(select(User).where(User.username == "Dora"))
+    user.email = "dora@example.com"
+    await db_session.commit()
+    r = await client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {reg.json()['access_token']}"},
+    )
+    assert r.status_code == 200
+    assert r.json()["email"] == "dora@example.com"

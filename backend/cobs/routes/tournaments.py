@@ -49,6 +49,7 @@ from cobs.schemas.signup import PendingSignupResponse
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
     JoinCheckRequest,
+    JoinQuestions,
     JoinTournamentRequest,
     PlayerSignupAnswers,
     SignupAnswerResponse,
@@ -108,6 +109,8 @@ async def list_tournaments(
                 cube_count=cube_count or 0,
                 area_id=t.area_id,
                 area_name=t.area.name,
+                require_email=t.require_email,
+                confirm_expiry_hours=t.confirm_expiry_hours,
             )
         )
     return responses
@@ -162,6 +165,8 @@ async def create_tournament(
         cube_count=len(body.cube_ids),
         area_id=area_id,
         area_name=area_name,
+        require_email=tournament.require_email,
+        confirm_expiry_hours=tournament.confirm_expiry_hours,
     )
 
 
@@ -192,19 +197,23 @@ async def my_tournaments(
             max_rounds=t.max_rounds, is_test=t.is_test, is_casual=t.is_casual, seed=t.seed,
             player_count=player_count or 0, cube_count=cube_count or 0,
             area_id=t.area_id, area_name=t.area.name,
+            require_email=t.require_email, confirm_expiry_hours=t.confirm_expiry_hours,
         ))
     return responses
 
 
-@router.get("/join-questions", response_model=list[SignupQuestionResponse])
+@router.get("/join-questions", response_model=JoinQuestions)
 async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     """The signup questions behind a join code (public, for the join form)."""
-    tournament_id = await db.scalar(
-        select(Tournament.id).where(Tournament.join_code == join_code.upper())
+    tournament = await db.scalar(
+        select(Tournament).where(Tournament.join_code == join_code.upper())
     )
-    if tournament_id is None:
+    if tournament is None:
         raise HTTPException(status_code=404, detail="Invalid join code")
-    return await signup_questions(db, tournament_id)
+    return JoinQuestions(
+        questions=await signup_questions(db, tournament.id),
+        email_required=tournament.require_email,
+    )
 
 
 @router.post("/join-check", status_code=204)
@@ -292,6 +301,8 @@ async def get_tournament(
         cube_count=len(cubes),
         area_id=tournament.area_id,
         area_name=tournament.area.name,
+        require_email=tournament.require_email,
+        confirm_expiry_hours=tournament.confirm_expiry_hours,
         players=players,
         cubes=cubes,
         signup_questions=tournament.signup_questions,
@@ -361,6 +372,8 @@ async def update_tournament(
         cube_count=cube_count or 0,
         area_id=tournament.area_id,
         area_name=tournament.area.name,
+        require_email=tournament.require_email,
+        confirm_expiry_hours=tournament.confirm_expiry_hours,
     )
 
 
