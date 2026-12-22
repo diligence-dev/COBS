@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
 
 from cobs.logic.secrets import decrypt_secret, encrypt_secret
+from cobs.models.tournament import Tournament
 from cobs.routes.tournaments import validate_new_account
 
 
@@ -66,3 +67,23 @@ async def test_validate_new_account_rules(db_session):
     with pytest.raises(HTTPException) as missing:
         await validate_new_account(db_session, "Anna", "12345678", "A", None)
     assert missing.value.detail == "last_name: Field required"
+
+
+async def test_send_confirmation_passes_settings(monkeypatch):
+    from cobs.logic import mail
+
+    sent = {}
+
+    async def fake_send(account, message):
+        sent["account"], sent["message"] = account, message
+
+    monkeypatch.setattr(mail, "_send", fake_send)   # function under test calls it
+    tournament = Tournament(name="T", join_code="AAAA1111", area_id=uuid.uuid4(),
+                            mail_host="smtp.example.com", mail_port=465,
+                            mail_username="username@example.com", mail_password_enc=encrypt_secret("pw"))
+    await mail.send_confirmation(tournament, to="anna@example.com", username="Anna",
+                                 token="abc.def", expires_at=datetime.now(timezone.utc) + timedelta(hours=48))
+    assert sent["account"].host == "smtp.example.com" and sent["account"].password == "pw"
+    assert sent["message"].to == "anna@example.com"
+    assert "Anmeldung bestätigen" in sent["message"].text or "bestätige" in sent["message"].text
+    assert mail.confirm_url("abc.def").startswith("http")
