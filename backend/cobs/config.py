@@ -8,6 +8,10 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 10080  # 7 days
+    # Rotating secret_key invalidates pending confirmation links and stored mail passwords.
+    secret_key: str = "change-me-secret-key"
+    public_base_url: str = "http://localhost:3000"
+    confirm_sweep_seconds: int = 60
     upload_dir: str = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
     max_upload_size: int = 25 * 1024 * 1024  # 25 MB
     max_image_dimension: int = 1200
