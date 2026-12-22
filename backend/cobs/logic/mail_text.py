@@ -1,0 +1,122 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+_TZ = ZoneInfo("Europe/Berlin")
+
+_BUTTON_STYLE = (
+    "display:inline-block;padding:12px 24px;background:#1d4ed8;"
+    "color:#ffffff;text-decoration:none;border-radius:6px;"
+)
+_DIV_STYLE = "font-family:sans-serif;font-size:14px;color:#1a1a1a;"
+
+
+def format_deadline(expires_at: datetime) -> str:
+    return expires_at.astimezone(_TZ).strftime("%d.%m.%Y, %H:%M")
+
+
+def confirmation_subject(tournament_name: str, expires_at: datetime) -> str:
+    return f"{tournament_name} - bis {format_deadline(expires_at)} bestätigen"
+
+
+def completion_subject(tournament_name: str) -> str:
+    return f"{tournament_name} - Anmeldung vollständig"
+
+
+def confirmation_parts(
+    tournament_name: str, username: str, url: str, deadline: str
+) -> tuple[str, str]:
+    text = (
+        f"Hallo {username},\n"
+        f"du bist noch nicht ganz für das {tournament_name} angemeldet;\n"
+        "bitte bestätige deine Anmeldung hier:\n"
+        "\n"
+        "        [ Anmeldung bestätigen ]\n"
+        f"        {url}\n"
+        f"        (Link läuft am {deadline} ab)\n"
+        "\n"
+        "Sobald du vollständig angemeldet bist bekommst du eine Bestätigungsmail.\n"
+        "\n"
+        "- - - English - - -\n"
+        "\n"
+        f"Hi {username},\n"
+        f"you are not quite registered for the {tournament_name}, yet;\n"
+        "please confirm your registration here:\n"
+        "\n"
+        "        [ Confirm signup ]\n"
+        f"        {url}\n"
+        f"        (link expires on {deadline})\n"
+        "\n"
+        "Once you are fully signed up you will get a confirmation mail.\n"
+    )
+    html = (
+        f'<div style="{_DIV_STYLE}">\n'
+        f"<p>Hallo {username},<br>\n"
+        f"du bist noch nicht ganz für das {tournament_name} angemeldet;<br>\n"
+        "bitte bestätige deine Anmeldung hier:</p>\n"
+        f'<p><a href="{url}" style="{_BUTTON_STYLE}">Anmeldung bestätigen</a></p>\n'
+        f"<p>(Link läuft am {deadline} ab)</p>\n"
+        "<p>Sobald du vollständig angemeldet bist bekommst du eine Bestätigungsmail.</p>\n"
+        "<p>- - - English - - -</p>\n"
+        f"<p>Hi {username},<br>\n"
+        f"you are not quite registered for the {tournament_name}, yet;<br>\n"
+        "please confirm your registration here:</p>\n"
+        f'<p><a href="{url}" style="{_BUTTON_STYLE}">Confirm signup</a></p>\n'
+        f"<p>(link expires on {deadline})</p>\n"
+        "<p>Once you are fully signed up you will get a confirmation mail.</p>\n"
+        "</div>"
+    )
+    return text, html
+
+
+def completion_parts(
+    tournament_name: str, username: str, url: str
+) -> tuple[str, str]:
+    text = (
+        f"Hallo {username},\n"
+        f"deine Anmeldung zum {tournament_name} ist vollständig, "
+        "schön, dass du dabei bist!!\n"
+        f"Turnierseite: {url}\n"
+        "Dort kannst du zu gegebener Zeit (wir schreiben dir eine Mail) voten welche\n"
+        "Cubes du spielen möchtest, und dort wirst du auch beim Event\n"
+        "- Fotos von deinem Draft-Pool hochladen\n"
+        "- seatings, pairings, standings sehen\n"
+        "- Ergebnisse eintragen.\n"
+        "\n"
+        "- - - English - - -\n"
+        "\n"
+        f"Hi {username},\n"
+        f"your signup for {tournament_name} is complete, so cool to have you!!\n"
+        f"tournament page: {url}\n"
+        "There you'll in due time (we'll let you know via mail) be able to vote which\n"
+        "cubes you want to play, and there you will also during the event\n"
+        "- upload draft pool photos\n"
+        "- see seatings, pairings, standings\n"
+        "- enter results.\n"
+    )
+    html = (
+        f'<div style="{_DIV_STYLE}">\n'
+        f"<p>Hallo {username},<br>\n"
+        f"deine Anmeldung zum {tournament_name} ist vollständig, "
+        "schön, dass du dabei bist!!</p>\n"
+        f'<p><a href="{url}" style="{_BUTTON_STYLE}">Turnierseite</a></p>\n'
+        "<p>Dort kannst du zu gegebener Zeit (wir schreiben dir eine Mail) "
+        "voten welche Cubes du spielen möchtest, und dort wirst du auch beim Event</p>\n"
+        "<ul>\n"
+        "<li>Fotos von deinem Draft-Pool hochladen</li>\n"
+        "<li>seatings, pairings, standings sehen</li>\n"
+        "<li>Ergebnisse eintragen.</li>\n"
+        "</ul>\n"
+        "<p>- - - English - - -</p>\n"
+        f"<p>Hi {username},<br>\n"
+        f"your signup for {tournament_name} is complete, so cool to have you!!</p>\n"
+        f'<p><a href="{url}" style="{_BUTTON_STYLE}">tournament page</a></p>\n'
+        "<p>There you'll in due time (we'll let you know via mail) be able to vote "
+        "which cubes you want to play, and there you will also during the event</p>\n"
+        "<ul>\n"
+        "<li>upload draft pool photos</li>\n"
+        "<li>see seatings, pairings, standings</li>\n"
+        "<li>enter results.</li>\n"
+        "</ul>\n"
+        "</div>"
+    )
+    return text, html
