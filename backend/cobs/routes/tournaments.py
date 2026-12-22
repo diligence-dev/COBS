@@ -361,6 +361,37 @@ async def update_tournament(
     )
 
 
+async def validate_new_account(
+    db: AsyncSession,
+    username: str,
+    password: str,
+    first_name: str | None,
+    last_name: str | None,
+) -> None:
+    """Validate that a new account can be created with the given data.
+
+    Raises the same 422/401 errors as the new-account branch of
+    /auth/register and the join path."""
+    username = username.strip()
+    if not 1 <= len(username) <= 50:
+        raise HTTPException(status_code=422, detail="username: 1 bis 50 Zeichen")
+    if len(password) < 8:
+        raise HTTPException(status_code=422, detail="password: mindestens 8 Zeichen")
+    missing = [
+        field
+        for field, value in (("first_name", first_name), ("last_name", last_name))
+        if value is None
+    ]
+    if missing:
+        raise HTTPException(
+            status_code=422, detail="; ".join(f"{f}: Field required" for f in missing)
+        )
+    # The name belongs to an account we could not pick unambiguously
+    # (e.g. legacy "Max " and " Max"): never create a second one.
+    if await username_taken(db, username):
+        raise HTTPException(status_code=401, detail="Invalid password")
+
+
 async def resolve_account(
     db: AsyncSession,
     username: str,
@@ -380,27 +411,9 @@ async def resolve_account(
             raise HTTPException(status_code=401, detail="Invalid password")
         return user
 
-    # New accounts follow the same rules as /auth/register.
-    username = username.strip()
-    if not 1 <= len(username) <= 50:
-        raise HTTPException(status_code=422, detail="username: 1 bis 50 Zeichen")
-    if len(password) < 8:
-        raise HTTPException(status_code=422, detail="password: mindestens 8 Zeichen")
-    missing = [
-        field
-        for field, value in (("first_name", first_name), ("last_name", last_name))
-        if value is None
-    ]
-    if missing:
-        raise HTTPException(
-            status_code=422, detail="; ".join(f"{f}: Field required" for f in missing)
-        )
-    # The name belongs to an account we could not pick unambiguously
-    # (e.g. legacy "Max " and " Max"): never create a second one.
-    if await username_taken(db, username):
-        raise HTTPException(status_code=401, detail="Invalid password")
+    await validate_new_account(db, username, password, first_name, last_name)
     user = User(
-        username=username,
+        username=username.strip(),
         password_hash=hash_password(password),
         first_name=first_name,
         last_name=last_name,

@@ -79,6 +79,27 @@ async def signup_questions(
     return list(result.scalars().all())
 
 
+def validate_answers(
+    questions: list[SignupQuestion], answers: list[SignupAnswerInput]
+) -> list[SignupAnswerInput]:
+    """Return the non-blank answers in question order.
+
+    Raises HTTPException 422 if a required question is missing or blank.
+    """
+    answers_by_question = {answer.question_id: answer.text for answer in answers}
+    validated: list[SignupAnswerInput] = []
+    for question in questions:
+        text = answers_by_question.get(question.id, "")
+        if not text.strip():
+            if question.required:
+                raise HTTPException(
+                    status_code=422, detail="Bitte alle Anmeldefragen beantworten"
+                )
+            continue
+        validated.append(SignupAnswerInput(question_id=question.id, text=text))
+    return validated
+
+
 async def add_player_to_tournament(
     db: AsyncSession, tournament: Tournament, user: User, answers: list[SignupAnswerInput]
 ) -> tuple[TournamentPlayer, bool]:
@@ -102,20 +123,16 @@ async def add_player_to_tournament(
     await db.flush()
 
     questions = await signup_questions(db, tournament.id)
-    answers_by_question = {answer.question_id: answer.text for answer in answers}
-    for question in questions:
-        text = answers_by_question.get(question.id, "")
-        if not text.strip():
-            if question.required:
-                await db.rollback()
-                raise HTTPException(
-                    status_code=422, detail="Bitte alle Anmeldefragen beantworten"
-                )
-            continue
+    try:
+        validated = validate_answers(questions, answers)
+    except HTTPException:
+        await db.rollback()
+        raise
+    for answer_input in validated:
         db.add(SignupAnswer(
-            question_id=question.id,
+            question_id=answer_input.question_id,
             tournament_player_id=tp.id,
-            text=text,
+            text=answer_input.text,
         ))
 
     tc_result = await db.execute(

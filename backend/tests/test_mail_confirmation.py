@@ -2,8 +2,10 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 
 from cobs.logic.secrets import decrypt_secret, encrypt_secret
+from cobs.routes.tournaments import validate_new_account
 
 
 async def test_pending_signup_columns(db_session):
@@ -53,3 +55,14 @@ def test_tampered_secret_raises(monkeypatch):
     value = encrypt_secret("x")
     with pytest.raises(ValueError):
         decrypt_secret(value[:-4] + "AAAA")
+
+
+async def test_validate_new_account_rules(db_session):
+    await validate_new_account(db_session, "Anna", "12345678", "A", "B")
+    with pytest.raises(HTTPException) as short:
+        await validate_new_account(db_session, "Anna", "1234567", "A", "B")
+    assert short.value.status_code == 422
+    assert short.value.detail == "password: mindestens 8 Zeichen"
+    with pytest.raises(HTTPException) as missing:
+        await validate_new_account(db_session, "Anna", "12345678", "A", None)
+    assert missing.value.detail == "last_name: Field required"
