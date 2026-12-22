@@ -33,6 +33,16 @@ class Tournament(TimestampMixin, Base):
     join_token: Mapped[str] = mapped_column(
         String(32), unique=True, index=True, default=new_join_token
     )
+    require_email: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa.false()
+    )
+    confirm_expiry_hours: Mapped[int] = mapped_column(
+        Integer, default=48, server_default="48"
+    )
+    mail_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mail_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mail_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mail_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     # NULL = the shared optimizer defaults
     optimizer_config: Mapped[dict | None] = mapped_column(
         JSON(none_as_null=True), nullable=True, default=None
@@ -61,6 +71,10 @@ class Tournament(TimestampMixin, Base):
     @property
     def photos_required(self) -> bool:
         return not self.is_casual
+
+    @property
+    def mail_configured(self) -> bool:
+        return self.mail_host is not None
 
 
 class TournamentPlayer(TimestampMixin, Base):
