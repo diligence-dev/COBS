@@ -7,6 +7,7 @@ export function makeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
     username: "max",
     first_name: "Max",
     last_name: "Muster",
+    email: null,
     is_sysadmin: false,
     is_guest: false,
     guest_tournament_id: null,

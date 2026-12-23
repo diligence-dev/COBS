@@ -43,6 +43,7 @@ const casualInfo: JoinLinkInfo = {
   registration_open: true,
   guests: [{ tournament_player_id: "tp1", username: "Anna" }],
   signup_questions: [],
+  email_required: false,
 };
 let info: JoinLinkInfo | Error;
 /** Answers for POSTs by path; anything else fails the test. */
@@ -176,7 +177,7 @@ describe("JoinLinkPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
-    expect(postBody("/join-links/tok1/me")).toEqual({ answers: [] });
+    expect(postBody("/join-links/tok1/me")).toEqual({ answers: [], email: "" });
     expect(setToken).not.toHaveBeenCalled();
     // An account does not get the guest name field.
     expect(screen.queryByLabelText("Dein Name", { exact: false })).toBeNull();
@@ -253,7 +254,7 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: " Chris ", password: "geheim123", answers: [],
+      username: " Chris ", password: "geheim123", answers: [], email: "",
     });
     expect(setToken).toHaveBeenCalledWith("acc-tok");
   });
@@ -277,7 +278,8 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: "Neu", password: "geheim123", answers: [], first_name: "Erika", last_name: "Muster",
+      username: "Neu", password: "geheim123", answers: [], email: "",
+      first_name: "Erika", last_name: "Muster",
     });
   });
 
@@ -338,7 +340,7 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }],
+      username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }], email: "",
     });
   });
 
@@ -358,7 +360,7 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/me")).toEqual({
-      answers: [{ question_id: "q1", text: "Burn" }],
+      answers: [{ question_id: "q1", text: "Burn" }], email: "",
     });
   });
 

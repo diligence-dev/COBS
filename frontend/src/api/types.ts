@@ -11,6 +11,8 @@ export interface Tournament {
   cube_count: number;
   area_id: string;
   area_name: string;
+  require_email: boolean;
+  confirm_expiry_hours: number;
 }
 
 export interface TournamentDetail extends Tournament {
@@ -119,6 +121,35 @@ export interface JoinLinkInfo {
   registration_open: boolean;
   guests: JoinLinkGuest[];
   signup_questions: SignupQuestion[];
+  email_required: boolean;
+}
+
+/** GET /tournaments/join-questions: the event's questions and whether a mail address is required. */
+export interface JoinQuestions {
+  questions: SignupQuestion[];
+  email_required: boolean;
+}
+
+/** 202 response when a signup must confirm its mail address first. */
+export interface PendingSignupResponse {
+  email: string;
+  expires_at: string;
+}
+
+/** GET /tournaments/{id}/pending-signups: one unconfirmed signup. */
+export interface PendingSignupInfo {
+  id: string;
+  username: string;
+  email: string;
+  expires_at: string;
+}
+
+/** GET/PUT /tournaments/{id}/mail-settings; the password itself is write-only. */
+export interface MailSettings {
+  host: string | null;
+  port: number | null;
+  username: string | null;
+  password_set: boolean;
 }
 
 export interface TournamentCube {

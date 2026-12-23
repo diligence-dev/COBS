@@ -16,6 +16,7 @@ export interface AuthUser {
   username: string;
   first_name: string | null;
   last_name: string | null;
+  email: string | null;
   is_sysadmin: boolean;
   /** A guest (name only) of one casual tournament; has no account page. */
   is_guest: boolean;

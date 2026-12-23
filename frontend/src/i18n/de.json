@@ -60,7 +60,16 @@
     "passwordDescription": "Neuer Account wird erstellt falls nötig, dafür braucht das Passwort mindestens 8 Zeichen; bestehende Accounts verwenden ihr bisheriges Passwort.",
     "namesOnlyNew": "Nur nötig, wenn du noch keinen Account hast",
     "alreadyHaveAccount": "Schon einen Account?",
-    "loginLink": "Login"
+    "loginLink": "Login",
+    "emailLabel": "Mailadresse",
+    "emailHint": "Darüber erreichst du die Turnierleitung. Änderungen hier brauchen eine neue Bestätigung.",
+    "confirmMailFailed": "Die Bestätigungsmail konnte nicht verschickt werden. Deine Anmeldung wurde nicht gespeichert.",
+    "pendingTitle": "Mail bestätigen",
+    "pendingSent": "Mail an {{email}} geschickt, bitte klicke den Bestätigungslink in dieser Mail innerhalb von {{hours}}h (bis {{when}}) um deine Anmeldung abzuschließen.",
+    "pendingSpam": "Nach 10min ist keine Mail angekommen? Schau mal im Spam.",
+    "pendingWrongMail": "Stimmt {{email}}? Wenn nicht, schick das Formular nochmal mit gleichem Namen und Passwort, das überschreibt alles, inkl. Mailadresse.",
+    "pendingResendHint": "Du willst einfach die gleiche Mail nochmal? Alles klar, die gleiche Mail, und los!",
+    "pendingResend": "Bestätigungsmail erneut senden"
   },
   "joinLink": {
     "invalid": "Dieser Link ist ungültig. Frag den Turnierleiter nach dem aktuellen Link.",

@@ -4,7 +4,7 @@ import { Container, Paper, Title, TextInput, PasswordInput, Button, Text, Stack,
 import { IconCube, IconAlertCircle } from "@tabler/icons-react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiFetch } from "../api/client";
-import type { SignupQuestion } from "../api/types";
+import type { JoinQuestions } from "../api/types";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
 import { useAuth } from "../hooks/useAuth";
@@ -19,13 +19,15 @@ export function JoinPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const { user, setToken } = useAuth();
-  const signup = useSignupFlow(t("join.joinFailed"));
+  const signup = useSignupFlow(t("join.joinFailed"), user?.email ?? "");
   const navigate = useNavigate();
 
   const joinAuthenticated = async () => {
     const res = await apiFetch<{ ok: boolean; tournament_id: string }>("/tournaments/join-by-code", {
       method: "POST",
-      body: JSON.stringify({ join_code: joinCode, answers: toSignupAnswers(signup.answers) }),
+      body: JSON.stringify({
+        join_code: joinCode, answers: toSignupAnswers(signup.answers), email: signup.email,
+      }),
     });
     navigate(`/tournament/${res.tournament_id}`);
   };
@@ -40,7 +42,9 @@ export function JoinPage() {
   const joinAnonymous = async () => {
     const res = await apiFetch<{ access_token: string }>("/tournaments/join", {
       method: "POST",
-      body: JSON.stringify({ ...accountBody(), answers: toSignupAnswers(signup.answers) }),
+      body: JSON.stringify({
+        ...accountBody(), answers: toSignupAnswers(signup.answers), email: signup.email,
+      }),
     });
     await setToken(res.access_token);
     navigate("/");
@@ -53,10 +57,10 @@ export function JoinPage() {
       return;
     }
     await signup.run(async () => {
-      const loaded = await apiFetch<SignupQuestion[]>(
+      const loaded = await apiFetch<JoinQuestions>(
         `/tournaments/join-questions?join_code=${joinCode}`
       );
-      if (!loaded.length) {
+      if (!loaded.questions.length && !loaded.email_required) {
         await join();
         return;
       }
@@ -68,7 +72,7 @@ export function JoinPage() {
           body: JSON.stringify(accountBody()),
         });
       }
-      signup.begin(loaded);
+      signup.begin(loaded.questions, loaded.email_required);
     });
   };
 
@@ -94,7 +98,9 @@ export function JoinPage() {
           {signup.step === "questions" ? (
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
-              submitLabel={t("join.joinButton")} onAnswersChange={signup.changeAnswers}
+              submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
+              email={signup.email} onEmailChange={signup.setEmail}
+              onAnswersChange={signup.changeAnswers}
               onBack={signup.back} onSubmit={() => void submit(user ? joinAuthenticated : joinAnonymous)} />
           ) : (
             <form onSubmit={onSubmit}>

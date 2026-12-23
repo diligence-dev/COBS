@@ -43,7 +43,7 @@ export function JoinLinkPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user, setToken, logout, loading: authLoading } = useAuth();
-  const signup = useSignupFlow(t("joinLink.failed"));
+  const signup = useSignupFlow(t("joinLink.failed"), user?.email ?? "");
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [guestName, setGuestName] = useState("");
   const [username, setUsername] = useState("");
@@ -106,10 +106,10 @@ export function JoinLinkPage() {
   /** The request body of the chosen way of joining. */
   const joinRequest = (chosen: JoinKind, answers: SignupAnswerInput[]) => {
     if (chosen === "guest") return post("/guests", { username: guestName, answers });
-    if (chosen === "me") return post("/me", { answers });
+    if (chosen === "me") return post("/me", { answers, email: signup.email });
     // Names are only needed for a new account; empty ones are left out.
     return post("/account", {
-      username, password, answers,
+      username, password, answers, email: signup.email,
       ...(firstName.trim() ? { first_name: firstName } : {}),
       ...(lastName.trim() ? { last_name: lastName } : {}),
     });
@@ -119,7 +119,7 @@ export function JoinLinkPage() {
   const submit = (chosen: JoinKind) => {
     setKind(chosen);
     if (signup.step === "form") {
-      if (signup.begin(info.signup_questions)) return;
+      if (signup.begin(info.signup_questions, info.email_required)) return;
     } else if (!signup.complete()) {
       return;
     }
@@ -140,7 +140,9 @@ export function JoinLinkPage() {
           <Paper withBorder p="md" radius="md">
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
-              submitLabel={t("join.joinButton")} onAnswersChange={signup.changeAnswers}
+              submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
+              email={signup.email} onEmailChange={signup.setEmail}
+              onAnswersChange={signup.changeAnswers}
               onBack={signup.back} onSubmit={() => submit(kind)} />
           </Paper>
         ) : (

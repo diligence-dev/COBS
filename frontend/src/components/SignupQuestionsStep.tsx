@@ -1,10 +1,10 @@
-import { Alert, Button, Group, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import type { SignupQuestion } from "../api/types";
 import { SignupQuestionFields, type SignupAnswers } from "./SignupQuestionFields";
 
-/** The second step of a join: the tournament's questions, then the join itself. */
+/** The second step of a join: the mail address, the tournament's questions, then the join itself. */
 export function SignupQuestionsStep({
   questions,
   answers,
@@ -12,6 +12,9 @@ export function SignupQuestionsStep({
   error,
   loading,
   submitLabel,
+  emailRequired,
+  email,
+  onEmailChange,
   onAnswersChange,
   onBack,
   onSubmit,
@@ -23,6 +26,9 @@ export function SignupQuestionsStep({
   error: string;
   loading: boolean;
   submitLabel: string;
+  emailRequired: boolean;
+  email: string;
+  onEmailChange: (email: string) => void;
   onAnswersChange: (answers: SignupAnswers) => void;
   onBack: () => void;
   onSubmit: () => void;
@@ -32,6 +38,11 @@ export function SignupQuestionsStep({
   return (
     <form noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <Stack>
+        {emailRequired && (
+          <TextInput label={t("join.emailLabel")} description={t("join.emailHint")} required
+            withAsterisk={false} type="email" autoComplete="email" value={email}
+            onChange={(e) => onEmailChange(e.target.value)} />
+        )}
         <Stack gap={4}>
           <Text fw={500}>{t("join.questionsTitle")}</Text>
           <Text size="sm" c="dimmed">{t("join.questionsHint")}</Text>

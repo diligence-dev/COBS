@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SignupQuestion } from "../api/types";
+import { ApiError } from "../api/client";
+import type { PendingSignupResponse, SignupQuestion } from "../api/types";
 import type { SignupAnswers } from "../components/SignupQuestionFields";
 import { describeFailure } from "../utils/errors";
 import { localizedQuestion, missingRequired } from "../utils/signupQuestions";
 
 /** Two-step joining, shared by the join code page and the join link page:
  * the identity form first, the tournament's signup questions second. */
-export function useSignupFlow(failureText: string) {
+export function useSignupFlow(failureText: string, initialEmail = "") {
   const { t, i18n } = useTranslation();
   const [questions, setQuestions] = useState<SignupQuestion[]>([]);
   const [step, setStep] = useState<"form" | "questions">("form");
@@ -16,16 +17,30 @@ export function useSignupFlow(failureText: string) {
   const [missingIds, setMissingIds] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState(initialEmail);
+  const [emailRequired, setEmailRequired] = useState(false);
+  const [pending, setPending] = useState<PendingSignupResponse | null>(null);
+
+  // The session can arrive after the page mounted; keep the known address in sync.
+  useEffect(() => {
+    setEmail(initialEmail);
+  }, [initialEmail]);
 
   /** Shows the questions step when the tournament asks any; true when it took over. */
-  const begin = (loaded: SignupQuestion[]): boolean => {
-    if (loaded.length === 0) return false;
+  const begin = (loaded: SignupQuestion[], required: boolean): boolean => {
+    setEmailRequired(required);
+    setPending(null);
+    if (loaded.length === 0 && !required) return false;
     setQuestions(loaded);
     setAnswers({});
     setMissingIds([]);
     setError("");
     setStep("questions");
     return true;
+  };
+
+  const showPending = (next: PendingSignupResponse) => {
+    setPending(next);
   };
 
   /** Back to the form; the typed answers stay until begin resets them. */
@@ -59,7 +74,11 @@ export function useSignupFlow(failureText: string) {
     try {
       await join();
     } catch (err) {
-      setError(describeFailure(err, failureText, t));
+      if (err instanceof ApiError && err.status === 502) {
+        setError(t("join.confirmMailFailed"));
+      } else {
+        setError(describeFailure(err, failureText, t));
+      }
     } finally {
       setLoading(false);
     }
@@ -67,6 +86,7 @@ export function useSignupFlow(failureText: string) {
 
   return {
     questions, step, answers, missingIds, error, loading,
+    email, setEmail, emailRequired, pending, showPending,
     begin, back, changeAnswers, complete, run,
   };
 }

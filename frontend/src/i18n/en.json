@@ -60,7 +60,16 @@
     "passwordDescription": "A new account will be created if needed, which requires a password of at least 8 characters; existing accounts use their current password.",
     "namesOnlyNew": "Only needed if you do not have an account yet",
     "alreadyHaveAccount": "Already have an account?",
-    "loginLink": "Login"
+    "loginLink": "Login",
+    "emailLabel": "Mail address",
+    "emailHint": "The organizers reach you with this. Changing it needs a new confirmation.",
+    "confirmMailFailed": "The confirmation mail could not be sent. Your signup was not saved.",
+    "pendingTitle": "Confirm mail",
+    "pendingSent": "Mail sent to {{email}}, please click the confirmation link in that mail within {{hours}}h (until {{when}}) to complete your signup.",
+    "pendingSpam": "No mail arrived after 10min? Check spam.",
+    "pendingWrongMail": "Is {{email}} correct? If not, submit the form again with the same name and password, this will overwrite everything incl. mail address.",
+    "pendingResendHint": "You just want the same mail again? Alright, same mail, here we go!",
+    "pendingResend": "Send confirmation mail again"
   },
   "joinLink": {
     "invalid": "This link is invalid. Ask the organizer for the current link.",
