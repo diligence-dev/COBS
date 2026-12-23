@@ -40,7 +40,7 @@ export function SignupQuestionsStep({
       <Stack>
         {emailRequired && (
           <TextInput label={t("join.emailLabel")} description={t("join.emailHint")} required
-            withAsterisk={false} type="email" autoComplete="email" value={email}
+            type="email" autoComplete="email" value={email}
             onChange={(e) => onEmailChange(e.target.value)} />
         )}
         <Stack gap={4}>
