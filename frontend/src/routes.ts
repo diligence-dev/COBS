@@ -9,6 +9,7 @@ export const PUBLIC_ROUTES = {
   login: "/login",
   join: "/join",
   joinLink: "/join/:token",
+  confirm: "/confirm/:token",
   cubeGallery: "/cube/:tournamentId/:cubeId",
   cubes: "/cubes",
   cubePage: "/cubes/:cubeId",

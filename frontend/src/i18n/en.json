@@ -69,7 +69,13 @@
     "pendingSpam": "No mail arrived after 10min? Check spam.",
     "pendingWrongMail": "Is {{email}} correct? If not, submit the form again with the same name and password, this will overwrite everything incl. mail address.",
     "pendingResendHint": "You just want the same mail again? Alright, same mail, here we go!",
-    "pendingResend": "Send confirmation mail again"
+    "pendingResend": "Send confirmation mail again",
+    "confirmTitle": "Confirm signup",
+    "confirmButton": "Confirm now",
+    "confirmDone": "You are registered!",
+    "confirmInvalid": "This link is invalid or has expired.",
+    "confirmReplaced": "This link was replaced. Use the most recent mail.",
+    "confirmClosed": "Registration is closed."
   },
   "joinLink": {
     "invalid": "This link is invalid. Ask the organizer for the current link.",

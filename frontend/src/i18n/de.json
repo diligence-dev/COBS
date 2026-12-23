@@ -69,7 +69,13 @@
     "pendingSpam": "Nach 10min ist keine Mail angekommen? Schau mal im Spam.",
     "pendingWrongMail": "Stimmt {{email}}? Wenn nicht, schick das Formular nochmal mit gleichem Namen und Passwort, das überschreibt alles, inkl. Mailadresse.",
     "pendingResendHint": "Du willst einfach die gleiche Mail nochmal? Alles klar, die gleiche Mail, und los!",
-    "pendingResend": "Bestätigungsmail erneut senden"
+    "pendingResend": "Bestätigungsmail erneut senden",
+    "confirmTitle": "Anmeldung bestätigen",
+    "confirmButton": "Jetzt bestätigen",
+    "confirmDone": "Du bist angemeldet!",
+    "confirmInvalid": "Dieser Link ist ungültig oder abgelaufen.",
+    "confirmReplaced": "Dieser Link wurde ersetzt. Nimm die neueste Mail.",
+    "confirmClosed": "Die Anmeldung ist geschlossen."
   },
   "joinLink": {
     "invalid": "Dieser Link ist ungültig. Frag den Turnierleiter nach dem aktuellen Link.",
