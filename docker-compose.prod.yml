@@ -23,6 +23,8 @@ services:
     environment:
       COBS_DATABASE_URL: "postgresql+asyncpg://${DB_USER:-drafttool}:${DB_PASSWORD}@db:5432/${DB_NAME:-drafttool}"
       COBS_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      COBS_SECRET_KEY: ${COBS_SECRET_KEY:?Set COBS_SECRET_KEY in .env}
+      COBS_DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       COBS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - cobs-uploads:/app/uploads

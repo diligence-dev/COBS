@@ -24,7 +24,6 @@ services:
       COBS_DATABASE_URL: "postgresql+asyncpg://drafttool:drafttool@db:5432/drafttool"
       COBS_JWT_SECRET: "change-me-in-production"
       COBS_SECRET_KEY: "change-me-secret-key"
-      COBS_PUBLIC_BASE_URL: "http://localhost:3000"
       COBS_LOG_LEVEL: "DEBUG"  # DEBUG for CP-SAT solver details
     volumes:
       - cobs-v2-uploads:/app/uploads

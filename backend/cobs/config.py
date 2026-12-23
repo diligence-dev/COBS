@@ -1,5 +1,6 @@
 import os
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -10,7 +11,8 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 10080  # 7 days
     # Rotating secret_key invalidates pending confirmation links and stored mail passwords.
     secret_key: str = "change-me-secret-key"
-    public_base_url: str = "http://localhost:3000"
+    domain: str | None = None
+    public_base_url: str | None = None
     confirm_sweep_seconds: int = 60
     upload_dir: str = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
     max_upload_size: int = 25 * 1024 * 1024  # 25 MB
@@ -25,6 +27,14 @@ class Settings(BaseSettings):
     dev_frontend_url: str | None = None
 
     model_config = {"env_prefix": "COBS_"}
+
+    @model_validator(mode="after")
+    def derive_public_base_url(self) -> "Settings":
+        if self.public_base_url is None:
+            self.public_base_url = (
+                f"https://{self.domain}" if self.domain else "http://localhost:3000"
+            )
+        return self
 
 
 settings = Settings()
