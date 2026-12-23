@@ -49,6 +49,7 @@ import {
   IconCheck,
   IconDotsVertical,
   IconTable,
+  IconMail,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "../../hooks/useApi";
@@ -66,6 +67,8 @@ import { JoinLinkCard } from "../../components/JoinLinkCard";
 import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
 import { SignupAnswersTable } from "../../components/admin/SignupAnswersTable";
 import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
+import { PendingSignupsCard } from "../../components/admin/PendingSignupsCard";
+import { MailSettingsCard } from "../../components/admin/MailSettingsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
 import { LazyImage } from "../../components/LazyImage";
@@ -223,6 +226,7 @@ function OverviewTab({
       )}
       <JoinLinkCard tournament={tournament} />
       <SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />
+      <MailSettingsCard tournament={tournament} onRefetch={onRefetch} />
       <Table>
         <Table.Tbody>
           <Table.Tr>
@@ -1955,6 +1959,9 @@ export function AdminTournament() {
               {t("adminTournament.signupAnswers")}
             </Tabs.Tab>
           )}
+          <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
+            {t("adminTournament.pendingSignups")}
+          </Tabs.Tab>
           <Tabs.Tab value="standings" leftSection={<IconTrophy size={16} />}>
             {t("adminTournament.standings")}
           </Tabs.Tab>
@@ -1977,6 +1984,9 @@ export function AdminTournament() {
             <SignupAnswersTable tournament={tournament} />
           </Tabs.Panel>
         )}
+        <Tabs.Panel value="pending">
+          <PendingSignupsCard tournamentId={id} />
+        </Tabs.Panel>
         <Tabs.Panel value="standings">
           <StandingsTab tournamentId={id} standingsSignal={standingsSignal} />
         </Tabs.Panel>
