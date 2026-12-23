@@ -4,7 +4,6 @@ from datetime import datetime
 from pydantic import BaseModel, field_validator
 
 from cobs.schemas.auth import TokenResponse
-from cobs.schemas.common import blank_to_none
 
 
 class MailSettings(BaseModel):
@@ -24,8 +23,8 @@ class MailSettingsUpdate(BaseModel):
     @classmethod
     def _trim_blank_is_none(cls, value):
         if isinstance(value, str):
-            value = value.strip()
-        return blank_to_none(value)
+            return value.strip() or None
+        return value
 
     @field_validator("port", mode="before")
     @classmethod

@@ -43,11 +43,12 @@ export function MailSettingsCard({
   const validAddress = addressParts.length === 2 && addressParts[0] !== "" && addressParts[1] !== "";
   const validHost = trimmedHost !== "" && !trimmedHost.includes("://")
     && !trimmedHost.includes("/") && !/\s/.test(trimmedHost);
+  const emptyPort = typeof port === "string" && port.trim() === "";
   const numericPort = typeof port === "number" ? port : Number(port);
-  const validPort = port !== "" && Number.isInteger(numericPort)
+  const validPort = !emptyPort && Number.isInteger(numericPort)
     && numericPort >= 1 && numericPort <= 65535;
-  const complete = validAddress && validHost && validPort
-    && (password !== "" || Boolean(data?.password_set));
+  const complete = data !== null && validAddress && validHost && validPort
+    && (password !== "" || Boolean(data.password_set));
 
   const save = async () => {
     setSaving(true);
@@ -65,7 +66,7 @@ export function MailSettingsCard({
         body: JSON.stringify({
           address: trimmedAddress || null,
           host: trimmedHost || null,
-          port: validPort ? numericPort : null,
+          port: emptyPort ? null : validPort ? numericPort : port,
           ...(password ? { password } : {}),
         }),
       });
@@ -104,6 +105,7 @@ export function MailSettingsCard({
           onChange={setPort}
           min={1}
           max={65535}
+          allowDecimal={false}
           required
         />
         <TextInput
@@ -113,14 +115,14 @@ export function MailSettingsCard({
           value={password}
           onChange={(e) => setPassword(e.currentTarget.value)}
           description={data?.password_set ? t("adminTournament.mailPasswordSet") : undefined}
-          required={!data?.password_set}
+          required={data !== null && !data.password_set}
         />
         <Switch
           label={t("adminTournament.mailRequire")}
           checked={requireEmail}
           onChange={(e) => setRequireEmail(e.currentTarget.checked)}
         />
-        {!complete && (
+        {data !== null && !complete && (
           <Text size="xs" c="dimmed">{t("adminTournament.mailRequireHint")}</Text>
         )}
         <NumberInput

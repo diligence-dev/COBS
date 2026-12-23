@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiFetch } from "../../api/client";
@@ -157,6 +157,59 @@ describe("MailSettingsCard", () => {
     ]);
     expect(onRefetch).toHaveBeenCalled();
     expect(mockNotifySuccess).toHaveBeenCalledWith(de.adminTournament.mailSaved);
+    await waitFor(() => expect(label(de.adminTournament.mailPassword)).toHaveValue(""));
+  });
+
+  it("does not mark the password required or show the hint while loading", async () => {
+    settings = {
+      address: "username@example.com",
+      host: "smtp.example.com",
+      port: 465,
+      password_set: true,
+    };
+    let resolveGet!: (value: MailSettings) => void;
+    const pending = new Promise<MailSettings>((resolve) => {
+      resolveGet = resolve;
+    });
+    const base = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/tournaments/t1/mail-settings" && !init?.method) return pending as never;
+      return base(path, init);
+    });
+    renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
+
+    expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
+    expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
+
+    resolveGet(settings);
+    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
+    expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
+  });
+
+  it("sends a non-empty invalid port instead of clearing it", async () => {
+    settings = {
+      address: "username@example.com",
+      host: "smtp.example.com",
+      port: 465,
+      password_set: true,
+    };
+    const user = userEvent.setup();
+    renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
+
+    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await user.clear(label(de.adminTournament.mailPort));
+    await user.type(label(de.adminTournament.mailPort), "70000");
+    expect(label(de.adminTournament.mailPort)).toHaveValue("70000");
+    fireEvent.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()).toEqual([
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PUT /tournaments/t1/mail-settings", {
+        address: "username@example.com", host: "smtp.example.com", port: 70000,
+      }],
+    ]);
   });
 
   it("keeps the stored password when the field is left empty", async () => {

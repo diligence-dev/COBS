@@ -464,7 +464,7 @@ async def test_mail_settings_validate_port_and_blank_fields(client):
     ah = await admin_headers(client)
     tid = await _empty_tournament(client, ah, "Mail Port")
 
-    for port in (0, 65536):
+    for port in (0, 65536, "465", 465.5, True):
         bad = await client.put(
             f"/tournaments/{tid}/mail-settings",
             headers=ah,
@@ -478,6 +478,20 @@ async def test_mail_settings_validate_port_and_blank_fields(client):
         assert bad.status_code == 422
         detail = bad.json()["detail"]
         assert isinstance(detail, str) and "Port" in detail
+
+    for port in (1, 65535):
+        ok = await client.put(
+            f"/tournaments/{tid}/mail-settings",
+            headers=ah,
+            json={
+                "port": port,
+                "address": "username@example.com",
+                "host": "smtp.example.com",
+                "password": "app-pw",
+            },
+        )
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["port"] == port
 
     blank = await client.put(
         f"/tournaments/{tid}/mail-settings",
@@ -557,6 +571,10 @@ async def test_mail_settings_reject_partial_account(client):
     ah = await admin_headers(client)
     tid = await _empty_tournament(client, ah, "Mail Partial")
     await _configure_mail(client, tid, ah)
+    required = await client.patch(
+        f"/tournaments/{tid}", headers=ah, json={"require_email": True}
+    )
+    assert required.status_code == 200, required.text
 
     for body in (
         {"address": "", "host": "smtp.example.com", "port": 465},
