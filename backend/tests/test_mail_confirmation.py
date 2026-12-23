@@ -341,13 +341,32 @@ async def test_me_returns_email(client, db_session):
     assert r.json()["email"] == "dora@example.com"
 
 
-async def test_mail_settings_roundtrip_keeps_password_secret(client):
-    ah = await admin_headers(client)
+async def _empty_tournament(client, ah, name: str) -> str:
     created = await client.post(
-        "/tournaments", json={"name": "Mail Settings"}, headers=ah
+        "/tournaments", json={"name": name}, headers=ah
     )
     assert created.status_code == 201, created.text
-    tid = created.json()["id"]
+    return created.json()["id"]
+
+
+async def _configure_mail(client, tid: str, ah: dict):
+    resp = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={
+            "address": "username@example.com",
+            "host": "smtp.example.com",
+            "port": 465,
+            "password": "app-pw",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    return resp
+
+
+async def test_mail_settings_roundtrip_keeps_password_secret(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Settings")
 
     put = await client.put(
         f"/tournaments/{tid}/mail-settings",
@@ -355,6 +374,7 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         json={
             "port": 465,
             "address": "username@example.com",
+            "host": "smtp.example.com",
             "password": "app-pw",
         },
     )
@@ -362,6 +382,7 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
     assert put.json() == {
         "port": 465,
         "address": "username@example.com",
+        "host": "smtp.example.com",
         "password_set": True,
     }
     assert "app-pw" not in put.text
@@ -374,12 +395,14 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         stored = await session.get(Tournament, uuid.UUID(tid))
         enc = stored.mail_password_enc
         assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_username == "username@example.com"
+        assert stored.mail_port == 465
     assert enc is not None and enc != "app-pw"
     assert decrypt_secret(enc) == "app-pw"
 
     for body in (
-        {"port": 465, "address": "username@example.com"},
-        {"port": 465, "address": "username@example.com", "password": ""},
+        {"port": 465, "address": "username@example.com", "host": "smtp.example.com"},
+        {"port": 465, "address": "username@example.com", "host": "smtp.example.com", "password": ""},
     ):
         again = await client.put(
             f"/tournaments/{tid}/mail-settings", headers=ah, json=body
@@ -393,44 +416,238 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
     changed = await client.put(
         f"/tournaments/{tid}/mail-settings",
         headers=ah,
-        json={"port": 465, "address": "other@example.com"},
+        json={"port": 587, "address": "other@example.com", "host": "smtp.example.org"},
     )
     assert changed.status_code == 200, changed.text
+    assert changed.json() == {
+        "port": 587,
+        "address": "other@example.com",
+        "host": "smtp.example.org",
+        "password_set": True,
+    }
     async with TestSession() as session:
         stored = await session.get(Tournament, uuid.UUID(tid))
-        assert stored.mail_host == "example.com"
+        assert stored.mail_host == "smtp.example.org"
+        assert stored.mail_username == "other@example.com"
+        assert stored.mail_port == 587
+        assert stored.mail_password_enc == enc
+
+
+async def test_mail_settings_trim_address_and_host(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Trim")
+
+    put = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={
+            "address": "  club@example.com  ",
+            "host": "  smtp.example.org  ",
+            "port": 465,
+            "password": "app-pw",
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert put.json() == {
+        "address": "club@example.com",
+        "host": "smtp.example.org",
+        "port": 465,
+        "password_set": True,
+    }
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_username == "club@example.com"
+        assert stored.mail_host == "smtp.example.org"
 
 
 async def test_mail_settings_validate_port_and_blank_fields(client):
     ah = await admin_headers(client)
-    created = await client.post(
-        "/tournaments", json={"name": "Mail Port"}, headers=ah
-    )
-    assert created.status_code == 201, created.text
-    tid = created.json()["id"]
+    tid = await _empty_tournament(client, ah, "Mail Port")
 
     for port in (0, 65536):
         bad = await client.put(
             f"/tournaments/{tid}/mail-settings",
             headers=ah,
-            json={"port": port, "address": "username@example.com"},
+            json={
+                "port": port,
+                "address": "username@example.com",
+                "host": "smtp.example.com",
+                "password": "app-pw",
+            },
         )
         assert bad.status_code == 422
+        detail = bad.json()["detail"]
+        assert isinstance(detail, str) and "Port" in detail
 
     blank = await client.put(
         f"/tournaments/{tid}/mail-settings",
         headers=ah,
-        json={"port": None, "address": "", "password": ""},
+        json={"port": None, "address": "", "host": "", "password": ""},
     )
     assert blank.status_code == 200, blank.text
     assert blank.json() == {
         "port": None,
         "address": None,
+        "host": None,
         "password_set": False,
     }
     async with TestSession() as session:
         stored = await session.get(Tournament, uuid.UUID(tid))
         assert stored.mail_host is None
+        assert stored.mail_port is None
+        assert stored.mail_username is None
+        assert stored.mail_password_enc is None
+
+
+async def test_mail_settings_validate_address_and_host(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Format")
+
+    base = {"port": 465, "host": "smtp.example.com", "password": "app-pw"}
+    for address in ("no-at", "a@b@c", "@example.com", "club@"):
+        bad = await client.put(
+            f"/tournaments/{tid}/mail-settings",
+            headers=ah,
+            json={**base, "address": address},
+        )
+        assert bad.status_code == 422
+        detail = bad.json()["detail"]
+        assert isinstance(detail, str) and "Mailadresse" in detail
+
+    for host in ("smtp://smtp.example.com", "smtp.example.com/path", "post eo.de"):
+        bad = await client.put(
+            f"/tournaments/{tid}/mail-settings",
+            headers=ah,
+            json={**base, "address": "username@example.com", "host": host},
+        )
+        assert bad.status_code == 422
+        detail = bad.json()["detail"]
+        assert isinstance(detail, str) and "Host" in detail
+
+    minimal = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={**base, "address": "a@b"},
+    )
+    assert minimal.status_code == 200, minimal.text
+    assert minimal.json()["address"] == "a@b"
+
+
+async def test_mail_settings_require_password_for_new_account(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Password")
+
+    for extra in ({}, {"password": ""}):
+        bad = await client.put(
+            f"/tournaments/{tid}/mail-settings",
+            headers=ah,
+            json={
+                "address": "username@example.com",
+                "host": "smtp.example.com",
+                "port": 465,
+                **extra,
+            },
+        )
+        assert bad.status_code == 422
+        detail = bad.json()["detail"]
+        assert isinstance(detail, str) and "Passwort" in detail
+
+
+async def test_mail_settings_reject_partial_account(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Partial")
+    await _configure_mail(client, tid, ah)
+
+    for body in (
+        {"address": "", "host": "smtp.example.com", "port": 465},
+        {"address": "username@example.com", "host": "   ", "port": 465},
+        {"address": "username@example.com", "host": "smtp.example.com", "port": None},
+    ):
+        bad = await client.put(
+            f"/tournaments/{tid}/mail-settings", headers=ah, json=body
+        )
+        assert bad.status_code == 422
+        assert isinstance(bad.json()["detail"], str)
+
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_username == "username@example.com"
+        assert stored.mail_port == 465
+
+
+async def test_mail_settings_reject_password_only(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Password Only")
+
+    bad = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={"address": "", "host": "   ", "port": None, "password": "app-pw"},
+    )
+    assert bad.status_code == 422
+    detail = bad.json()["detail"]
+    assert isinstance(detail, str) and "Passwort" in detail
+
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_password_enc is None
+
+
+async def test_mail_settings_clear_account(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Clear")
+    await _configure_mail(client, tid, ah)
+
+    clear = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={"address": "   ", "host": "  ", "port": None, "password": ""},
+    )
+    assert clear.status_code == 200, clear.text
+    assert clear.json() == {
+        "address": None,
+        "host": None,
+        "port": None,
+        "password_set": False,
+    }
+    get = await client.get(f"/tournaments/{tid}/mail-settings", headers=ah)
+    assert get.status_code == 200
+    assert get.json() == clear.json()
+
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host is None
+        assert stored.mail_port is None
+        assert stored.mail_username is None
+        assert stored.mail_password_enc is None
+
+
+async def test_mail_settings_clear_rejected_when_require_email_on(client):
+    ah = await admin_headers(client)
+    tid = await _empty_tournament(client, ah, "Mail Clear Required")
+    await _configure_mail(client, tid, ah)
+    required = await client.patch(
+        f"/tournaments/{tid}", headers=ah, json={"require_email": True}
+    )
+    assert required.status_code == 200, required.text
+
+    bad = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={"address": "", "host": "", "port": None, "password": ""},
+    )
+    assert bad.status_code == 422
+    detail = bad.json()["detail"]
+    assert isinstance(detail, str) and "E-Mail" in detail
+
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_port == 465
+        assert stored.mail_username == "username@example.com"
+        assert stored.mail_password_enc is not None
+        assert decrypt_secret(stored.mail_password_enc) == "app-pw"
 
 
 async def test_confirm_expiry_hours_patch_and_bounds(client):
@@ -478,6 +695,7 @@ async def test_require_email_needs_mail_settings(client):
         json={
             "port": 465,
             "address": "username@example.com",
+            "host": "smtp.example.com",
             "password": "app-pw",
         },
     )

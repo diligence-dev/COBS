@@ -763,6 +763,15 @@ async def delete_pending_signup(
     return Response(status_code=204)
 
 
+def _mail_settings_response(tournament: Tournament) -> MailSettings:
+    return MailSettings(
+        address=tournament.mail_username,
+        host=tournament.mail_host,
+        port=tournament.mail_port,
+        password_set=tournament.mail_password_enc is not None,
+    )
+
+
 @router.get("/{tournament_id}/mail-settings", response_model=MailSettings)
 async def get_mail_settings(
     tournament_id: uuid.UUID,
@@ -772,11 +781,7 @@ async def get_mail_settings(
     tournament = await db.get(Tournament, tournament_id)
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
-    return MailSettings(
-        port=tournament.mail_port,
-        address=tournament.mail_username,
-        password_set=tournament.mail_password_enc is not None,
-    )
+    return _mail_settings_response(tournament)
 
 
 @router.put("/{tournament_id}/mail-settings", response_model=MailSettings)
@@ -789,20 +794,45 @@ async def update_mail_settings(
     tournament = await db.get(Tournament, tournament_id)
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
-    address = body.address
-    tournament.mail_host = (
-        address.rsplit("@", 1)[1] if address and "@" in address else None
-    )
-    tournament.mail_port = body.port
-    tournament.mail_username = address
-    if body.password:
-        tournament.mail_password_enc = encrypt_secret(body.password)
+    address, host, port = body.address, body.host, body.port
+    password = body.password or None
+    has_account_fields = address is not None or host is not None or port is not None
+    if not has_account_fields:
+        if password is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Passwort: Ohne Mailadresse, Host und Port kann kein Passwort gespeichert werden",
+            )
+        if tournament.require_email:
+            raise HTTPException(
+                status_code=422,
+                detail="require_email: Mailkonto kann nicht gelöscht werden, solange E-Mail-Bestätigung aktiv ist",
+            )
+        tournament.mail_host = None
+        tournament.mail_port = None
+        tournament.mail_username = None
+        tournament.mail_password_enc = None
+    else:
+        if address is None:
+            raise HTTPException(status_code=422, detail="address: Bitte Mailadresse angeben")
+        if host is None:
+            raise HTTPException(status_code=422, detail="host: Bitte Host angeben")
+        if port is None:
+            raise HTTPException(status_code=422, detail="port: Bitte Port angeben")
+        parts = address.split("@")
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise HTTPException(status_code=422, detail="address: Ungültige Mailadresse")
+        if "://" in host or "/" in host or any(char.isspace() for char in host):
+            raise HTTPException(status_code=422, detail="host: Ungültiger Host")
+        if password is None and tournament.mail_password_enc is None:
+            raise HTTPException(status_code=422, detail="password: Passwort erforderlich")
+        tournament.mail_host = host
+        tournament.mail_port = port
+        tournament.mail_username = address
+        if password is not None:
+            tournament.mail_password_enc = encrypt_secret(password)
     await db.commit()
-    return MailSettings(
-        port=tournament.mail_port,
-        address=tournament.mail_username,
-        password_set=tournament.mail_password_enc is not None,
-    )
+    return _mail_settings_response(tournament)
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)
