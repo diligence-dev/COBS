@@ -9,15 +9,21 @@ Point it only at a throwaway database, never at one whose data you need.
 import asyncio
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cobs.config import settings
+from cobs.models.pending import PendingSignup
+from cobs.models.tournament import Tournament
+from cobs.models.user import User
 
 PG_URL = os.environ.get("COBS_PG_MIGRATION_URL")
 pytestmark = pytest.mark.skipif(not PG_URL, reason="COBS_PG_MIGRATION_URL not set")
@@ -135,3 +141,149 @@ def test_roles_migration_roundtrip(monkeypatch):
     assert q("SELECT count(*) FROM matches") == [1]
 
     command.upgrade(cfg, "head")
+
+
+def test_mail_migration_from_production_head(monkeypatch):
+    """Upgrade f4b7d1c9a2e3 to head with existing data, then use the new schema
+    through the ORM on PostgreSQL: JSON answers, UUIDs, timezone-aware timestamps,
+    the pending-name unique constraint, and the mail columns."""
+    monkeypatch.setattr(settings, "database_url", PG_URL)
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+
+    _run([("DROP SCHEMA public CASCADE", {}), ("CREATE SCHEMA public", {})])
+    command.upgrade(cfg, "f4b7d1c9a2e3")
+
+    ids = {name: str(uuid.uuid4()) for name in ("user", "tournament", "player")}
+    area_id = q("SELECT id::text FROM areas WHERE is_default")[0]
+    _run([
+        (
+            "INSERT INTO users (id, username, password_hash, is_sysadmin) "
+            "VALUES (:id, 'existing', 'x', true)",
+            {"id": ids["user"]},
+        ),
+        (
+            "INSERT INTO tournaments (id, name, status, join_code, max_rounds, "
+            "join_token, area_id) VALUES (:id, 'Existing', 'SETUP', "
+            "'KEEP0001', 3, 'keep-token', :area)",
+            {"id": ids["tournament"], "area": area_id},
+        ),
+        (
+            "INSERT INTO tournament_players (id, tournament_id, user_id, "
+            "match_points, game_wins, game_losses, dropped) "
+            "VALUES (:id, :t, :u, 0, 0, 0, false)",
+            {"id": ids["player"], "t": ids["tournament"], "u": ids["user"]},
+        ),
+    ])
+
+    command.upgrade(cfg, "head")
+    assert q("SELECT username FROM users ORDER BY 1") == ["existing"]
+    assert q(
+        "SELECT count(*) FROM users "
+        "WHERE email IS NULL AND email_confirmed_at IS NULL"
+    ) == [1]
+    assert q("SELECT require_email FROM tournaments") == [False]
+    assert q("SELECT confirm_expiry_hours FROM tournaments") == [48]
+    assert q(
+        "SELECT count(*) FROM tournaments WHERE mail_host IS NULL "
+        "AND mail_port IS NULL AND mail_username IS NULL "
+        "AND mail_password_enc IS NULL"
+    ) == [1]
+    assert q("SELECT count(*) FROM tournament_players") == [1]
+
+    expires = datetime(2026, 12, 25, 17, 4, tzinfo=timezone.utc)
+    answers = [{"question_id": str(uuid.uuid4()), "text": "Grüße"}]
+
+    async def exercise_new_schema():
+        engine = create_async_engine(PG_URL)
+        Session = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with Session() as session:
+                pending = PendingSignup(
+                    tournament_id=uuid.UUID(ids["tournament"]),
+                    username="pending",
+                    username_key="pending",
+                    password_hash="x",
+                    email="pending@example.com",
+                    answers=answers,
+                    expires_at=expires,
+                )
+                session.add(pending)
+                await session.commit()
+
+            async with Session() as session:
+                loaded = await session.scalar(select(PendingSignup))
+                assert loaded is not None
+                assert loaded.id == pending.id
+                assert loaded.tournament_id == uuid.UUID(ids["tournament"])
+                assert loaded.answers == answers
+                assert loaded.expires_at == expires
+
+                session.add(PendingSignup(
+                    tournament_id=uuid.UUID(ids["tournament"]),
+                    username="pending2",
+                    username_key="pending",
+                    password_hash="x",
+                    email="other@example.com",
+                    answers=[],
+                    expires_at=expires,
+                ))
+                with pytest.raises(IntegrityError):
+                    await session.commit()
+                await session.rollback()
+
+            async with Session() as session:
+                tournament = await session.get(
+                    Tournament, uuid.UUID(ids["tournament"])
+                )
+                tournament.mail_host = "smtp.example.com"
+                tournament.mail_port = 465
+                tournament.mail_username = "username@example.com"
+                tournament.mail_password_enc = "encrypted"
+                tournament.require_email = True
+                tournament.confirm_expiry_hours = 24
+                user = await session.scalar(select(User))
+                user.email = "existing@example.com"
+                user.email_confirmed_at = expires
+                await session.commit()
+
+            async with Session() as session:
+                tournament = await session.get(
+                    Tournament, uuid.UUID(ids["tournament"])
+                )
+                assert tournament.mail_host == "smtp.example.com"
+                assert tournament.mail_port == 465
+                assert tournament.mail_username == "username@example.com"
+                assert tournament.mail_password_enc == "encrypted"
+                assert tournament.require_email is True
+                assert tournament.confirm_expiry_hours == 24
+                user = await session.scalar(select(User))
+                assert user.email == "existing@example.com"
+                assert user.email_confirmed_at == expires
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise_new_schema())
+
+    command.downgrade(cfg, "f4b7d1c9a2e3")
+    assert q(
+        "SELECT count(*) FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_name = 'pending_signups'"
+    ) == [0]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'users' "
+        "AND column_name IN ('email', 'email_confirmed_at')"
+    ) == [0]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'tournaments' AND column_name IN "
+        "('require_email', 'confirm_expiry_hours', 'mail_host', "
+        "'mail_port', 'mail_username', 'mail_password_enc')"
+    ) == [0]
+    assert q("SELECT count(*) FROM users") == [1]
+    assert q("SELECT count(*) FROM tournaments") == [1]
+    assert q("SELECT count(*) FROM tournament_players") == [1]
+
+    command.upgrade(cfg, "head")
+    assert q("SELECT username FROM users") == ["existing"]
+    assert q("SELECT confirm_expiry_hours FROM tournaments") == [48]
