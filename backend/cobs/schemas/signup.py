@@ -8,19 +8,17 @@ from cobs.schemas.common import blank_to_none
 
 
 class MailSettings(BaseModel):
-    host: str | None
     port: int | None
-    username: str | None
+    address: str | None
     password_set: bool
 
 
 class MailSettingsUpdate(BaseModel):
-    host: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
-    username: str | None = None
+    address: str | None = None
     password: str | None = None
 
-    @field_validator("host", "username", mode="before")
+    @field_validator("address", mode="before")
     @classmethod
     def _blank_is_none(cls, value):
         return blank_to_none(value)

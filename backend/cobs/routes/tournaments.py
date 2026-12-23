@@ -773,9 +773,8 @@ async def get_mail_settings(
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
     return MailSettings(
-        host=tournament.mail_host,
         port=tournament.mail_port,
-        username=tournament.mail_username,
+        address=tournament.mail_username,
         password_set=tournament.mail_password_enc is not None,
     )
 
@@ -790,16 +789,18 @@ async def update_mail_settings(
     tournament = await db.get(Tournament, tournament_id)
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
-    tournament.mail_host = body.host
+    address = body.address
+    tournament.mail_host = (
+        address.rsplit("@", 1)[1] if address and "@" in address else None
+    )
     tournament.mail_port = body.port
-    tournament.mail_username = body.username
+    tournament.mail_username = address
     if body.password:
         tournament.mail_password_enc = encrypt_secret(body.password)
     await db.commit()
     return MailSettings(
-        host=tournament.mail_host,
         port=tournament.mail_port,
-        username=tournament.mail_username,
+        address=tournament.mail_username,
         password_set=tournament.mail_password_enc is not None,
     )
 

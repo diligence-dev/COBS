@@ -146,9 +146,8 @@ export interface PendingSignupInfo {
 
 /** GET/PUT /tournaments/{id}/mail-settings; the password itself is write-only. */
 export interface MailSettings {
-  host: string | null;
   port: number | null;
-  username: string | null;
+  address: string | null;
   password_set: boolean;
 }
 

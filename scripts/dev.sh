@@ -44,6 +44,7 @@ done
 
 .venv/bin/alembic upgrade head
 COBS_DEV_FRONTEND_URL="http://localhost:$web_port" \
+COBS_PUBLIC_BASE_URL="http://localhost:$web_port" \
   .venv/bin/uvicorn cobs.app:app --host "$host" --port "$api_port" &
 api_pid=$!
 

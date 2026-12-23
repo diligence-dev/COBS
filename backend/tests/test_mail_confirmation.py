@@ -353,17 +353,15 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         f"/tournaments/{tid}/mail-settings",
         headers=ah,
         json={
-            "host": "smtp.example.com",
             "port": 465,
-            "username": "username@example.com",
+            "address": "username@example.com",
             "password": "app-pw",
         },
     )
     assert put.status_code == 200, put.text
     assert put.json() == {
-        "host": "smtp.example.com",
         "port": 465,
-        "username": "username@example.com",
+        "address": "username@example.com",
         "password_set": True,
     }
     assert "app-pw" not in put.text
@@ -375,12 +373,13 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
     async with TestSession() as session:
         stored = await session.get(Tournament, uuid.UUID(tid))
         enc = stored.mail_password_enc
+        assert stored.mail_host == "smtp.example.com"
     assert enc is not None and enc != "app-pw"
     assert decrypt_secret(enc) == "app-pw"
 
     for body in (
-        {"host": "smtp.example.com", "port": 465, "username": "username@example.com"},
-        {"host": "smtp.example.com", "port": 465, "username": "username@example.com", "password": ""},
+        {"port": 465, "address": "username@example.com"},
+        {"port": 465, "address": "username@example.com", "password": ""},
     ):
         again = await client.put(
             f"/tournaments/{tid}/mail-settings", headers=ah, json=body
@@ -390,6 +389,16 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         async with TestSession() as session:
             stored = await session.get(Tournament, uuid.UUID(tid))
             assert stored.mail_password_enc == enc
+
+    changed = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={"port": 465, "address": "other@example.com"},
+    )
+    assert changed.status_code == 200, changed.text
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "example.com"
 
 
 async def test_mail_settings_validate_port_and_blank_fields(client):
@@ -404,22 +413,24 @@ async def test_mail_settings_validate_port_and_blank_fields(client):
         bad = await client.put(
             f"/tournaments/{tid}/mail-settings",
             headers=ah,
-            json={"host": "smtp.example.com", "port": port},
+            json={"port": port, "address": "username@example.com"},
         )
         assert bad.status_code == 422
 
     blank = await client.put(
         f"/tournaments/{tid}/mail-settings",
         headers=ah,
-        json={"host": "   ", "port": None, "username": "", "password": ""},
+        json={"port": None, "address": "", "password": ""},
     )
     assert blank.status_code == 200, blank.text
     assert blank.json() == {
-        "host": None,
         "port": None,
-        "username": None,
+        "address": None,
         "password_set": False,
     }
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host is None
 
 
 async def test_confirm_expiry_hours_patch_and_bounds(client):
@@ -465,9 +476,8 @@ async def test_require_email_needs_mail_settings(client):
         f"/tournaments/{tid}/mail-settings",
         headers=ah,
         json={
-            "host": "smtp.example.com",
             "port": 465,
-            "username": "username@example.com",
+            "address": "username@example.com",
             "password": "app-pw",
         },
     )

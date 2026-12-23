@@ -21,9 +21,8 @@ export function MailSettingsCard({
   const { data, error, refetch } = useApi<MailSettings>(
     `/tournaments/${tournament.id}/mail-settings`
   );
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState<number | string>("");
-  const [username, setUsername] = useState("");
+  const [address, setAddress] = useState("");
+  const [port, setPort] = useState<number | string>(465);
   const [password, setPassword] = useState("");
   const [requireEmail, setRequireEmail] = useState(tournament.require_email);
   const [expiryHours, setExpiryHours] = useState<number | string>(tournament.confirm_expiry_hours);
@@ -31,13 +30,12 @@ export function MailSettingsCard({
 
   useEffect(() => {
     if (!data) return;
-    setHost(data.host ?? "");
-    setPort(data.port ?? "");
-    setUsername(data.username ?? "");
+    setPort(data.port ?? 465);
+    setAddress(data.address ?? "");
     setPassword("");
   }, [data]);
 
-  const hasHost = host.trim() !== "";
+  const hasAddress = address.trim() !== "";
 
   const save = async () => {
     setSaving(true);
@@ -45,9 +43,8 @@ export function MailSettingsCard({
       await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
         method: "PUT",
         body: JSON.stringify({
-          host: host.trim() || null,
           port: typeof port === "number" ? port : null,
-          username: username.trim() || null,
+          address: address.trim() || null,
           ...(password ? { password } : {}),
         }),
       });
@@ -76,9 +73,9 @@ export function MailSettingsCard({
         <Title order={4}>{t("adminTournament.mailTitle")}</Title>
         {error && <Alert color="red">{error}</Alert>}
         <TextInput
-          label={t("adminTournament.mailHost")}
-          value={host}
-          onChange={(e) => setHost(e.currentTarget.value)}
+          label={t("adminTournament.mailAddress")}
+          value={address}
+          onChange={(e) => setAddress(e.currentTarget.value)}
         />
         <NumberInput
           label={t("adminTournament.mailPort")}
@@ -86,11 +83,6 @@ export function MailSettingsCard({
           onChange={setPort}
           min={1}
           max={65535}
-        />
-        <TextInput
-          label={t("adminTournament.mailUser")}
-          value={username}
-          onChange={(e) => setUsername(e.currentTarget.value)}
         />
         <TextInput
           label={t("adminTournament.mailPassword")}
@@ -104,9 +96,9 @@ export function MailSettingsCard({
           label={t("adminTournament.mailRequire")}
           checked={requireEmail}
           onChange={(e) => setRequireEmail(e.currentTarget.checked)}
-          disabled={!hasHost}
+          disabled={!hasAddress}
         />
-        {!hasHost && (
+        {!hasAddress && (
           <Text size="xs" c="dimmed">{t("adminTournament.mailRequireHint")}</Text>
         )}
         <NumberInput

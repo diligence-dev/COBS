@@ -25,7 +25,7 @@ const tournament = {
 let settings: MailSettings;
 
 beforeEach(() => {
-  settings = { host: null, port: null, username: null, password_set: false };
+  settings = { port: null, address: null, password_set: false };
   onRefetch.mockReset();
   mockFetch.mockReset();
   mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -37,26 +37,29 @@ beforeEach(() => {
 });
 
 describe("MailSettingsCard", () => {
-  it("disables the require_email toggle until a host is set", async () => {
+  it("shows a mail address and defaults port to 465", async () => {
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    const toggle = await screen.findByRole("switch", { name: de.adminTournament.mailRequire });
+    const address = await screen.findByLabelText(de.adminTournament.mailAddress);
+    expect(screen.getByLabelText(de.adminTournament.mailPort)).toHaveValue("465");
+
+    const toggle = screen.getByRole("switch", { name: de.adminTournament.mailRequire });
     await waitFor(() => expect(toggle).toBeDisabled());
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(de.adminTournament.mailHost), "smtp.example.com");
+    await user.type(address, "username@example.com");
 
     expect(toggle).toBeEnabled();
   });
 
   it("keeps the password when the field is left empty", async () => {
-    settings = { host: "smtp.example.com", port: 587, username: "user", password_set: true };
+    settings = { port: 465, address: "username@example.com", password_set: true };
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
     await waitFor(() =>
-      expect(screen.getByLabelText(de.adminTournament.mailHost)).toHaveValue("smtp.example.com")
+      expect(screen.getByLabelText(de.adminTournament.mailAddress)).toHaveValue("username@example.com")
     );
     expect(screen.getByLabelText(de.adminTournament.mailPassword)).toHaveValue("");
     expect(screen.getByText(de.adminTournament.mailPasswordSet)).toBeInTheDocument();
@@ -65,7 +68,7 @@ describe("MailSettingsCard", () => {
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/tournaments/t1/mail-settings", {
       method: "PUT",
-      body: JSON.stringify({ host: "smtp.example.com", port: 587, username: "user" }),
+      body: JSON.stringify({ port: 465, address: "username@example.com" }),
     }));
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/tournaments/t1", {
       method: "PATCH",
@@ -75,12 +78,12 @@ describe("MailSettingsCard", () => {
   });
 
   it("sends a typed password", async () => {
-    settings = { host: "smtp.example.com", port: 587, username: "user", password_set: true };
+    settings = { port: 465, address: "username@example.com", password_set: true };
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
     await waitFor(() =>
-      expect(screen.getByLabelText(de.adminTournament.mailHost)).toHaveValue("smtp.example.com")
+      expect(screen.getByLabelText(de.adminTournament.mailAddress)).toHaveValue("username@example.com")
     );
     await user.type(screen.getByLabelText(de.adminTournament.mailPassword), "secret");
     await user.click(screen.getByRole("button", { name: de.common.save }));
@@ -88,7 +91,7 @@ describe("MailSettingsCard", () => {
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/tournaments/t1/mail-settings", {
       method: "PUT",
       body: JSON.stringify({
-        host: "smtp.example.com", port: 587, username: "user", password: "secret",
+        port: 465, address: "username@example.com", password: "secret",
       }),
     }));
   });
