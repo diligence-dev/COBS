@@ -29,8 +29,12 @@ class TournamentUpdate(BaseModel):
     max_rounds: MaxRounds | None = None
     # Moving a tournament to another area: sysadmins only.
     area_id: uuid.UUID | None = None
+    require_email: bool | None = None
+    confirm_expiry_hours: Annotated[int, Field(ge=1, le=720)] | None = None
 
-    @field_validator("name", "status", "max_rounds", "area_id")
+    @field_validator(
+        "name", "status", "max_rounds", "area_id", "require_email", "confirm_expiry_hours"
+    )
     @classmethod
     def _not_null(cls, value):
         # Omitting a field leaves it unchanged; an explicit null would write NULL

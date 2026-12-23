@@ -29,6 +29,7 @@ from cobs.logic.players import (
     registration_open,
     signup_questions,
 )
+from cobs.logic.secrets import encrypt_secret
 from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
@@ -47,7 +48,12 @@ from cobs.models.vote import CubeVote, VoteType
 from cobs.routes.auth import find_user_by_login_name, validate_new_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
-from cobs.schemas.signup import PendingSignupInfo, PendingSignupResponse
+from cobs.schemas.signup import (
+    MailSettings,
+    MailSettingsUpdate,
+    PendingSignupInfo,
+    PendingSignupResponse,
+)
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
     JoinCheckRequest,
@@ -333,6 +339,16 @@ async def update_tournament(
 
     if tournament.is_casual and body.status == TournamentStatus.VOTING:
         raise HTTPException(status_code=400, detail="Casual-Turnier hat kein Voting")
+
+    required_mail = (
+        body.require_email
+        if "require_email" in body.model_fields_set
+        else tournament.require_email
+    )
+    if required_mail and not tournament.mail_configured:
+        raise HTTPException(
+            status_code=422, detail="require_email: erst Mailkonto einrichten"
+        )
 
     if body.max_rounds is not None:
         draft_count = await db.scalar(
@@ -745,6 +761,47 @@ async def delete_pending_signup(
     await db.delete(pending)
     await db.commit()
     return Response(status_code=204)
+
+
+@router.get("/{tournament_id}/mail-settings", response_model=MailSettings)
+async def get_mail_settings(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    return MailSettings(
+        host=tournament.mail_host,
+        port=tournament.mail_port,
+        username=tournament.mail_username,
+        password_set=tournament.mail_password_enc is not None,
+    )
+
+
+@router.put("/{tournament_id}/mail-settings", response_model=MailSettings)
+async def update_mail_settings(
+    tournament_id: uuid.UUID,
+    body: MailSettingsUpdate,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    tournament.mail_host = body.host
+    tournament.mail_port = body.port
+    tournament.mail_username = body.username
+    if body.password:
+        tournament.mail_password_enc = encrypt_secret(body.password)
+    await db.commit()
+    return MailSettings(
+        host=tournament.mail_host,
+        port=tournament.mail_port,
+        username=tournament.mail_username,
+        password_set=tournament.mail_password_enc is not None,
+    )
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)
