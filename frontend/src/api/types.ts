@@ -148,6 +148,7 @@ export interface PendingSignupInfo {
 export interface MailSettings {
   port: number | null;
   address: string | null;
+  host: string | null;
   password_set: boolean;
 }
 

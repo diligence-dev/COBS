@@ -163,7 +163,7 @@ beforeEach(() => {
     if (path === "/tournaments/t1/join-link") return { join_token: "tok1" } as never;
     if (path === "/tournaments/t1/signup-answers") return signupAnswers as never;
     if (path === "/tournaments/t1/mail-settings") {
-      return { port: null, address: null, password_set: false } as never;
+      return { port: null, address: null, host: null, password_set: false } as never;
     }
     if (path === "/tournaments/t1/pending-signups") return [] as never;
     if (path === "/tournaments/t1/optimizer-config") return OPTIMIZER_CONFIG as never;

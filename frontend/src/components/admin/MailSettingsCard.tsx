@@ -22,6 +22,7 @@ export function MailSettingsCard({
     `/tournaments/${tournament.id}/mail-settings`
   );
   const [address, setAddress] = useState("");
+  const [host, setHost] = useState("smtp.example.com");
   const [port, setPort] = useState<number | string>(465);
   const [password, setPassword] = useState("");
   const [requireEmail, setRequireEmail] = useState(tournament.require_email);
@@ -32,23 +33,25 @@ export function MailSettingsCard({
     if (!data) return;
     setPort(data.port ?? 465);
     setAddress(data.address ?? "");
+    setHost(data.host ?? "smtp.example.com");
     setPassword("");
   }, [data]);
 
-  const hasAddress = address.trim() !== "";
+  const trimmedAddress = address.trim();
+  const trimmedHost = host.trim();
+  const addressParts = trimmedAddress.split("@");
+  const validAddress = addressParts.length === 2 && addressParts[0] !== "" && addressParts[1] !== "";
+  const validHost = trimmedHost !== "" && !trimmedHost.includes("://")
+    && !trimmedHost.includes("/") && !/\s/.test(trimmedHost);
+  const numericPort = typeof port === "number" ? port : Number(port);
+  const validPort = port !== "" && Number.isInteger(numericPort)
+    && numericPort >= 1 && numericPort <= 65535;
+  const complete = validAddress && validHost && validPort
+    && (password !== "" || Boolean(data?.password_set));
 
   const save = async () => {
     setSaving(true);
     try {
-      await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
-        method: "PUT",
-        body: JSON.stringify({
-          port: typeof port === "number" ? port : null,
-          address: address.trim() || null,
-          ...(password ? { password } : {}),
-        }),
-      });
-      setPassword("");
       await apiFetch(`/tournaments/${tournament.id}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -57,6 +60,16 @@ export function MailSettingsCard({
             typeof expiryHours === "number" ? expiryHours : tournament.confirm_expiry_hours,
         }),
       });
+      await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
+        method: "PUT",
+        body: JSON.stringify({
+          address: trimmedAddress || null,
+          host: trimmedHost || null,
+          port: validPort ? numericPort : null,
+          ...(password ? { password } : {}),
+        }),
+      });
+      setPassword("");
       await refetch();
       onRefetch();
       notifySuccess(t("adminTournament.mailSaved"));
@@ -76,13 +89,22 @@ export function MailSettingsCard({
           label={t("adminTournament.mailAddress")}
           value={address}
           onChange={(e) => setAddress(e.currentTarget.value)}
+          required
+        />
+        <TextInput
+          label={t("adminTournament.mailHost")}
+          value={host}
+          onChange={(e) => setHost(e.currentTarget.value)}
+          required
         />
         <NumberInput
           label={t("adminTournament.mailPort")}
+          description={t("adminTournament.mailPortHint")}
           value={port}
           onChange={setPort}
           min={1}
           max={65535}
+          required
         />
         <TextInput
           label={t("adminTournament.mailPassword")}
@@ -91,14 +113,14 @@ export function MailSettingsCard({
           value={password}
           onChange={(e) => setPassword(e.currentTarget.value)}
           description={data?.password_set ? t("adminTournament.mailPasswordSet") : undefined}
+          required={!data?.password_set}
         />
         <Switch
           label={t("adminTournament.mailRequire")}
           checked={requireEmail}
           onChange={(e) => setRequireEmail(e.currentTarget.checked)}
-          disabled={!hasAddress}
         />
-        {!hasAddress && (
+        {!complete && (
           <Text size="xs" c="dimmed">{t("adminTournament.mailRequireHint")}</Text>
         )}
         <NumberInput
