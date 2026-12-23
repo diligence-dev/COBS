@@ -71,6 +71,7 @@ async def start_pending(
     caller passes its password instead. Only flushes; the caller commits. On
     mail failure the transaction is rolled back and nothing is left behind.
     """
+    # Harmless superset: the spec only requires expiring this event's rows.
     await delete_expired(db)
 
     if await name_taken_in_tournament(db, tournament.id, username):

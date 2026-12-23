@@ -10,10 +10,12 @@ from cobs.logic import pending
 from cobs.logic.pending import CONFIRMATION_FAILED
 from cobs.logic.players import NAME_TAKEN_IN_TOURNAMENT
 from cobs.logic.secrets import decrypt_secret
+from cobs.models.cube import TournamentCube
 from cobs.models.draft import Draft
 from cobs.models.pending import PendingSignup
-from cobs.models.tournament import Tournament
+from cobs.models.tournament import SignupAnswer, SignupQuestion, Tournament, TournamentPlayer
 from cobs.models.user import User
+from cobs.models.vote import CubeVote, VoteType
 from tests.conftest import PW, TestSession
 from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 from tests.casual_helpers import admin_headers
@@ -175,6 +177,29 @@ async def test_confirm_creates_player_answers_votes_and_mails(client, db_session
     assert [p["username"] for p in players] == ["Anna"]
     assert [m["to"] for m in mail["completions"]] == ["anna@example.com"]
     assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
+
+    tp = await db_session.scalar(
+        select(TournamentPlayer).where(TournamentPlayer.tournament_id == uuid.UUID(tid))
+    )
+    assert tp is not None
+    questions = (await db_session.execute(
+        select(SignupQuestion).where(SignupQuestion.tournament_id == uuid.UUID(tid))
+    )).scalars().all()
+    answers = (await db_session.execute(
+        select(SignupAnswer).where(SignupAnswer.tournament_player_id == tp.id)
+    )).scalars().all()
+    assert len(answers) == len(questions) == 2
+    assert {a.question_id: a.text for a in answers} == {q.id: "x" for q in questions}
+    cubes = (await db_session.execute(
+        select(TournamentCube).where(TournamentCube.tournament_id == uuid.UUID(tid))
+    )).scalars().all()
+    votes = (await db_session.execute(
+        select(CubeVote).where(CubeVote.tournament_player_id == tp.id)
+    )).scalars().all()
+    assert len(votes) == len(cubes) == 1
+    assert {v.tournament_cube_id: v.vote for v in votes} == {
+        tc.id: VoteType.NEUTRAL for tc in cubes
+    }
 
 
 async def test_second_confirm_is_404(client, db_session, monkeypatch):
@@ -395,6 +420,31 @@ async def test_mail_settings_validate_port_and_blank_fields(client):
         "username": None,
         "password_set": False,
     }
+
+
+async def test_confirm_expiry_hours_patch_and_bounds(client):
+    ah = await admin_headers(client)
+    created = await client.post(
+        "/tournaments", json={"name": "Expiry Hours"}, headers=ah
+    )
+    assert created.status_code == 201, created.text
+    tid = created.json()["id"]
+
+    ok = await client.patch(
+        f"/tournaments/{tid}", headers=ah, json={"confirm_expiry_hours": 12}
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["confirm_expiry_hours"] == 12
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.confirm_expiry_hours == 12
+
+    for hours in (0, 721):
+        bad = await client.patch(
+            f"/tournaments/{tid}", headers=ah,
+            json={"confirm_expiry_hours": hours},
+        )
+        assert bad.status_code == 422
 
 
 async def test_require_email_needs_mail_settings(client):

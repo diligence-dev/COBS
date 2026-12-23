@@ -48,7 +48,7 @@ async def _send(account: MailAccount, message: Message) -> None:
             password=account.password,
             use_tls=account.port == 465,
         )
-    except aiosmtplib.SMTPException as exc:
+    except (aiosmtplib.SMTPException, OSError) as exc:
         raise RuntimeError("mail could not be sent") from exc
 
 

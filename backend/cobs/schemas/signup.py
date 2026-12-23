@@ -37,6 +37,8 @@ class PendingSignupInfo(BaseModel):
     email: str
     expires_at: datetime
 
+    model_config = {"from_attributes": True}
+
 
 class ConfirmResponse(TokenResponse):
     tournament_id: uuid.UUID

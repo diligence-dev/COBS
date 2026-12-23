@@ -27,6 +27,7 @@ describe("SignupPendingStep", () => {
     expect(screen.getByText(/29.12.2026, 18:04/)).toBeInTheDocument();
     expect(screen.getByText(/innerhalb von 48h/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Bestätigungsmail erneut senden" })).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("shows the pending hints without a dialog or token wording", () => {
@@ -48,5 +49,6 @@ describe("SignupPendingStep", () => {
 
     expect(screen.getByText(/Mail sent to anna@example.com/)).toBeInTheDocument();
     expect(screen.getByText(/within 48h \(until 29.12.2026, 18:04\)/)).toBeInTheDocument();
+    vi.useRealTimers();
   });
 });
