@@ -6,7 +6,8 @@ import {
 import { IconAlertCircle, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
-import type { JoinLinkInfo, SignupAnswerInput } from "../api/types";
+import type { JoinLinkInfo, PendingSignupResponse, SignupAnswerInput } from "../api/types";
+import { SignupPendingStep } from "../components/SignupPendingStep";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
 import { useAuth } from "../hooks/useAuth";
@@ -23,6 +24,11 @@ const STATUS_COLORS: Record<string, string> = {
 interface TokenResponse {
   access_token: string;
 }
+
+type JoinResponse =
+  | TokenResponse
+  | { tournament_id: string }
+  | PendingSignupResponse;
 
 /** The identity the player chose; the questions step then joins with it. */
 type JoinKind = "guest" | "account" | "me";
@@ -90,29 +96,41 @@ export function JoinLinkPage() {
   // A signed-in account only gets its one-tap button (and a way out).
   const accountFormShown = !account && (!info.is_casual || accountOpen);
 
-  /** Runs one way of joining; a token from the server becomes the session. */
-  const join = async (request: () => Promise<string | null>) => {
-    const newToken = await request();
-    if (newToken) await setToken(newToken);
+  /** Runs one way of joining; a token becomes the session, a staging answer shows the pending screen. */
+  const join = async (request: () => Promise<JoinResponse>) => {
+    const res = await request();
+    if ("expires_at" in res) {
+      signup.showPending(res);
+      return;
+    }
+    if ("access_token" in res) await setToken(res.access_token);
     navigate(`/tournament/${info.tournament_id}`);
   };
 
-  const post = async (path: string, body?: unknown) =>
-    apiFetch<TokenResponse>(`${base}${path}`, {
+  const post = async <T,>(path: string, body?: unknown) =>
+    apiFetch<T>(`${base}${path}`, {
       method: "POST",
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
   /** The request body of the chosen way of joining. */
-  const joinRequest = (chosen: JoinKind, answers: SignupAnswerInput[]) => {
-    if (chosen === "guest") return post("/guests", { username: guestName, answers });
-    if (chosen === "me") return post("/me", { answers, email: signup.email });
+  const joinRequest = (chosen: JoinKind, answers: SignupAnswerInput[]): Promise<JoinResponse> => {
+    if (chosen === "guest") return post<TokenResponse>("/guests", { username: guestName, answers });
+    if (chosen === "me") {
+      return post<{ tournament_id: string } | PendingSignupResponse>("/me", { answers, email: signup.email });
+    }
     // Names are only needed for a new account; empty ones are left out.
-    return post("/account", {
+    return post<TokenResponse | PendingSignupResponse>("/account", {
       username, password, answers, email: signup.email,
       ...(firstName.trim() ? { first_name: firstName } : {}),
       ...(lastName.trim() ? { last_name: lastName } : {}),
     });
+  };
+
+  /** Repeats the join request that produced the staging answer, with the form state intact. */
+  const send = (chosen: JoinKind) => {
+    void signup.run(async () =>
+      join(async () => joinRequest(chosen, toSignupAnswers(signup.answers))));
   };
 
   /** The form first shows the questions; only the questions step joins. */
@@ -123,8 +141,7 @@ export function JoinLinkPage() {
     } else if (!signup.complete()) {
       return;
     }
-    void signup.run(async () =>
-      join(async () => (await joinRequest(chosen, toSignupAnswers(signup.answers))).access_token));
+    send(chosen);
   };
 
   return (
@@ -136,7 +153,12 @@ export function JoinLinkPage() {
           {info.is_casual && <Text size="sm" c="dimmed">{t("joinLink.casualHint")}</Text>}
         </Stack>
 
-        {signup.step === "questions" ? (
+        {signup.pending ? (
+          <Paper withBorder p="md" radius="md">
+            <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
+              onResend={() => send(kind)} loading={signup.loading} error={signup.error} />
+          </Paper>
+        ) : signup.step === "questions" ? (
           <Paper withBorder p="md" radius="md">
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
@@ -166,15 +188,17 @@ export function JoinLinkPage() {
             )}
 
             {loggedOut && info.is_casual && (info.registration_open ? (
-              <Paper withBorder p="md" radius="md">
-                <form onSubmit={(e) => { e.preventDefault(); submit("guest"); }}>
-                  <Stack>
-                    <TextInput label={t("joinLink.yourName")} size="md" required maxLength={50}
-                      value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-                    <Button type="submit" fullWidth size="md" loading={signup.loading}>{t("joinLink.joinAsGuest")}</Button>
-                  </Stack>
-                </form>
-              </Paper>
+              !info.email_required && (
+                <Paper withBorder p="md" radius="md">
+                  <form onSubmit={(e) => { e.preventDefault(); submit("guest"); }}>
+                    <Stack>
+                      <TextInput label={t("joinLink.yourName")} size="md" required maxLength={50}
+                        value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                      <Button type="submit" fullWidth size="md" loading={signup.loading}>{t("joinLink.joinAsGuest")}</Button>
+                    </Stack>
+                  </form>
+                </Paper>
+              )
             ) : (
               <Text>{t("joinLink.closed")}</Text>
             ))}
@@ -185,8 +209,8 @@ export function JoinLinkPage() {
                 <Text size="sm" c="dimmed" ta="center">{t("joinLink.ownNameOnly")}</Text>
                 {info.guests.map((guest) => (
                   <Button key={guest.tournament_player_id} fullWidth size="md" variant="light" disabled={signup.loading}
-                    onClick={() => void signup.run(() => join(async () =>
-                      (await post(`/guests/${guest.tournament_player_id}/session`)).access_token))}>
+                    onClick={() => void signup.run(() => join(() =>
+                      post<TokenResponse>(`/guests/${guest.tournament_player_id}/session`)))}>
                     {guest.username}
                   </Button>
                 ))}

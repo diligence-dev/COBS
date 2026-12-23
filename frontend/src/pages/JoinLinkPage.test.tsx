@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
@@ -133,6 +133,19 @@ describe("JoinLinkPage", () => {
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     postBody("/join-links/tok1/guests/tp1/session");
     expect(setToken).toHaveBeenCalledWith("again");
+  });
+
+  it("hides the guest option when the event requires a mail address", async () => {
+    info = { ...casualInfo, email_required: true };
+    renderPage();
+
+    expect(await screen.findByText("Cube Night")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Dein Name", { exact: false })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Als Gast mitspielen" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ich habe einen Account" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Ich habe einen Account" }));
+    expect(screen.getByRole("button", { name: "Mit Account beitreten" })).toBeInTheDocument();
   });
 
   it("hides the name field when registration is closed", async () => {
@@ -342,6 +355,38 @@ describe("JoinLinkPage", () => {
     expect(postBody("/join-links/tok1/account")).toEqual({
       username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }], email: "",
     });
+  });
+
+  it("shows the staging screen on a 202 and resends the account join", async () => {
+    info = { ...casualInfo, is_casual: false, guests: [], email_required: true };
+    const pending = { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
+    posts["/join-links/tok1/account"] = pending;
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText(de.join.username, { exact: false }), "Neu");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
+
+    const email = await screen.findByLabelText(de.join.emailLabel);
+    expect(email).toHaveValue("");
+    await userEvent.type(email, "anna@example.com");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setToken).not.toHaveBeenCalled();
+
+    const bodies = () => mockFetch.mock.calls
+      .filter(([path]) => path === "/join-links/tok1/account")
+      .map(([, options]) => JSON.parse(String(options?.body)));
+    expect(bodies()).toEqual([{
+      username: "Neu", password: "geheim123", answers: [], email: "anna@example.com",
+    }]);
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(bodies()).toHaveLength(2));
+    expect(bodies()[1]).toEqual(bodies()[0]);
+    expect(setToken).not.toHaveBeenCalled();
   });
 
   it("asks the signup questions in a second step to a signed-in account", async () => {

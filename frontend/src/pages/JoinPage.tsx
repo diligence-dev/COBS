@@ -4,7 +4,8 @@ import { Container, Paper, Title, TextInput, PasswordInput, Button, Text, Stack,
 import { IconCube, IconAlertCircle } from "@tabler/icons-react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiFetch } from "../api/client";
-import type { JoinQuestions } from "../api/types";
+import type { JoinQuestions, PendingSignupResponse } from "../api/types";
+import { SignupPendingStep } from "../components/SignupPendingStep";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
 import { useAuth } from "../hooks/useAuth";
@@ -23,12 +24,19 @@ export function JoinPage() {
   const navigate = useNavigate();
 
   const joinAuthenticated = async () => {
-    const res = await apiFetch<{ ok: boolean; tournament_id: string }>("/tournaments/join-by-code", {
-      method: "POST",
-      body: JSON.stringify({
-        join_code: joinCode, answers: toSignupAnswers(signup.answers), email: signup.email,
-      }),
-    });
+    const res = await apiFetch<{ ok: boolean; tournament_id: string } | PendingSignupResponse>(
+      "/tournaments/join-by-code",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          join_code: joinCode, answers: toSignupAnswers(signup.answers), email: signup.email,
+        }),
+      }
+    );
+    if ("expires_at" in res) {
+      signup.showPending(res);
+      return;
+    }
     navigate(`/tournament/${res.tournament_id}`);
   };
 
@@ -40,12 +48,16 @@ export function JoinPage() {
   });
 
   const joinAnonymous = async () => {
-    const res = await apiFetch<{ access_token: string }>("/tournaments/join", {
+    const res = await apiFetch<{ access_token: string } | PendingSignupResponse>("/tournaments/join", {
       method: "POST",
       body: JSON.stringify({
         ...accountBody(), answers: toSignupAnswers(signup.answers), email: signup.email,
       }),
     });
+    if ("expires_at" in res) {
+      signup.showPending(res);
+      return;
+    }
     await setToken(res.access_token);
     navigate("/");
   };
@@ -95,7 +107,11 @@ export function JoinPage() {
           )}
         </Stack>
         <Paper withBorder shadow="md" p="xl" radius="md">
-          {signup.step === "questions" ? (
+          {signup.pending ? (
+            <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
+              onResend={() => void signup.run(user ? joinAuthenticated : joinAnonymous)}
+              loading={signup.loading} error={signup.error} />
+          ) : signup.step === "questions" ? (
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
               submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
@@ -125,7 +141,7 @@ export function JoinPage() {
               </Stack>
             </form>
           )}
-          {!user && (
+          {!user && !signup.pending && (
             <Text size="sm" c="dimmed" ta="center" mt="md">
               {t("join.alreadyHaveAccount")} <Text component="a" href="/login" c="blue" inherit>{t("join.loginLink")}</Text>
             </Text>

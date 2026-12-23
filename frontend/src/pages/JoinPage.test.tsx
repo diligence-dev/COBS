@@ -341,6 +341,61 @@ describe("JoinPage", () => {
     });
   });
 
+  it("shows the staging screen on a 202 and resends the same join", async () => {
+    const pending = { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path === "/tournaments/join-check") return {};
+      if (path === "/tournaments/join") return pending;
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+    const email = await screen.findByLabelText(de.join.emailLabel);
+    await userEvent.type(email, "anna@example.com");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setToken).not.toHaveBeenCalled();
+
+    const joinBodies = () => mockFetch.mock.calls
+      .filter(([path]) => path === "/tournaments/join")
+      .map(([, options]) => JSON.parse(String(options?.body)));
+    expect(joinBodies()).toEqual([{
+      join_code: "ABCD1234", username: "neu", password: "geheim123", answers: [], email: "anna@example.com",
+    }]);
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(joinBodies()).toHaveLength(2));
+    expect(joinBodies()[1]).toEqual(joinBodies()[0]);
+    expect(screen.getByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(setToken).not.toHaveBeenCalled();
+  });
+
+  it("stages a logged-in join-by-code without navigating", async () => {
+    authUser = makeAuthUser({ email: "anna@example.com" });
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path === "/tournaments/join-by-code") {
+        return { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
+      }
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await userEvent.type(screen.getByLabelText(de.join.joinCode, { exact: false }), "abcd1234");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+    await screen.findByLabelText(de.join.emailLabel);
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: de.join.joinButton })).toBeNull();
+  });
+
   it("shows the localised text when the mail could not be sent", async () => {
     mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
     mockFetch.mockRejectedValueOnce(new ApiError(502, "Mail server down"));
