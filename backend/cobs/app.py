@@ -1,14 +1,39 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from cobs.config import settings
+from cobs.database import async_session
+from cobs.logic import pending
 from cobs.routes import areas, auth, batch_analysis, cube_pages, cubes, drafts, export, health, join_links, matches, optimizer_config, photos, rescue, simulate, simulate_draft, signup_confirmations, standings, team, test_data, timer, tournaments, users, votes, websocket
 
+logger = logging.getLogger(__name__)
 
 _LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
+
+
+async def _sweep_loop() -> None:
+    while True:
+        try:
+            async with async_session() as db:
+                await pending.delete_expired(db)
+                await db.commit()
+        except Exception:
+            logger.exception("Expired pending signup sweep failed")
+        await asyncio.sleep(settings.confirm_sweep_seconds)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(_sweep_loop())
+    yield
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 def format_validation_errors(errors: list[dict]) -> str:
@@ -31,7 +56,7 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
 
 def create_app() -> FastAPI:
     logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
-    app = FastAPI(title="COBS", version="2.0.0")
+    app = FastAPI(title="COBS", version="2.0.0", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
 
     @app.get("/", include_in_schema=False)

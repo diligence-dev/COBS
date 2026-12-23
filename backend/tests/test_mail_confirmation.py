@@ -1,8 +1,12 @@
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
+import cobs.app as app_module
+from cobs.config import settings
+from cobs.logic import pending
 from cobs.logic.pending import CONFIRMATION_FAILED
 from cobs.logic.players import NAME_TAKEN_IN_TOURNAMENT
 from cobs.logic.secrets import decrypt_secret
@@ -441,3 +445,65 @@ async def test_mail_settings_are_not_public(client):
     } & set(detail)
     assert "smtp.example.com" not in resp.text
     assert "username@example.com" not in resp.text
+
+
+async def test_delete_expired_removes_only_expired(db_session):
+    now = datetime.now(timezone.utc)
+    T = uuid.uuid4()
+    db_session.add_all([
+        PendingSignup(tournament_id=T, username="Anna", username_key="anna",
+                      password_hash="x", email="a@example.com", answers=[],
+                      expires_at=now - timedelta(minutes=1)),
+        PendingSignup(tournament_id=T, username="Zoe", username_key="zoe",
+                      password_hash="x", email="z@example.com", answers=[],
+                      expires_at=now + timedelta(minutes=1)),
+    ])
+    await db_session.flush()
+    assert await pending.delete_expired(db_session) == 1
+    remaining = (await db_session.execute(select(PendingSignup))).scalars().all()
+    assert [r.username for r in remaining] == ["Zoe"]
+
+
+async def test_lifespan_sweeps_expired_pending_and_stops_on_shutdown(monkeypatch):
+    monkeypatch.setattr(settings, "confirm_sweep_seconds", 0.05)
+    monkeypatch.setattr(app_module, "async_session", TestSession, raising=False)
+    swept = asyncio.Event()
+    calls = 0
+    original = pending.delete_expired
+
+    async def recording_delete(db):
+        nonlocal calls
+        calls += 1
+        count = await original(db)
+        if count:
+            swept.set()
+        return count
+
+    monkeypatch.setattr(pending, "delete_expired", recording_delete)
+    now = datetime.now(timezone.utc)
+    async with TestSession() as session:
+        session.add(PendingSignup(
+            tournament_id=uuid.uuid4(), username="Anna", username_key="anna",
+            password_hash="x", email="a@example.com", answers=[],
+            expires_at=now - timedelta(minutes=1)))
+        await session.commit()
+
+    app = app_module.create_app()
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(swept.wait(), timeout=2)
+        async with TestSession() as session:
+            remaining = (await session.execute(select(PendingSignup))).scalars().all()
+        assert remaining == []
+    calls_at_shutdown = calls
+
+    async with TestSession() as session:
+        session.add(PendingSignup(
+            tournament_id=uuid.uuid4(), username="Bea", username_key="bea",
+            password_hash="x", email="b@example.com", answers=[],
+            expires_at=now - timedelta(minutes=1)))
+        await session.commit()
+    await asyncio.sleep(0.1)
+    async with TestSession() as session:
+        remaining = (await session.execute(select(PendingSignup))).scalars().all()
+    assert [r.username for r in remaining] == ["Bea"]
+    assert calls == calls_at_shutdown
