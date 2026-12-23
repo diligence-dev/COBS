@@ -1,4 +1,4 @@
-"""Round trip of the roles-and-areas migration on a real PostgreSQL.
+"""Round trip of the roles-and-areas and mail migrations on a real PostgreSQL.
 
 Runs only when COBS_PG_MIGRATION_URL is set, e.g.
 postgresql+asyncpg://drafttool:drafttool@localhost:55433/drafttool
@@ -271,12 +271,13 @@ def test_mail_migration_from_production_head(monkeypatch):
     ) == [0]
     assert q(
         "SELECT count(*) FROM information_schema.columns "
-        "WHERE table_name = 'users' "
+        "WHERE table_schema = 'public' AND table_name = 'users' "
         "AND column_name IN ('email', 'email_confirmed_at')"
     ) == [0]
     assert q(
         "SELECT count(*) FROM information_schema.columns "
-        "WHERE table_name = 'tournaments' AND column_name IN "
+        "WHERE table_schema = 'public' AND table_name = 'tournaments' "
+        "AND column_name IN "
         "('require_email', 'confirm_expiry_hours', 'mail_host', "
         "'mail_port', 'mail_username', 'mail_password_enc')"
     ) == [0]

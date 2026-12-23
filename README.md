@@ -86,7 +86,7 @@ npm run dev
 | `COBS_DATABASE_URL` | `postgresql+asyncpg://drafttool:drafttool@localhost:5432/drafttool` | Datenbank-Verbindung |
 | `COBS_JWT_SECRET` | `change-me-in-production` | JWT Signing Secret |
 | `COBS_JWT_EXPIRE_MINUTES` | `10080` (7 Tage) | Token-Ablaufzeit |
-| `DOMAIN` | `localhost` | Öffentliche Domain; daraus wird `https://<domain>` für Mail-Links gebildet |
+| `DOMAIN` | `localhost` | Öffentliche Domain; Compose reicht sie als `COBS_DOMAIN` durch, daraus wird `https://<domain>` für Mail-Links gebildet |
 | `COBS_SECRET_KEY` | `change-me-secret-key` | Verschlüsselt Mail-Passwörter und signiert Bestätigungslinks; bei Verlust/Rotation werden gespeicherte Mail-Passwörter unlesbar und offene Links ungültig |
 | `COBS_PUBLIC_BASE_URL` | abgeleitet aus `DOMAIN` | Nur als lokaler Override nötig |
 
