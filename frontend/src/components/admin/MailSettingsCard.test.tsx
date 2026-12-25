@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe("MailSettingsCard", () => {
-  it("prefills host and port, marks required fields and keeps the switch enabled", async () => {
+  it("prefills address, host and port, marks required fields and keeps the switch enabled", async () => {
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
@@ -59,7 +59,7 @@ describe("MailSettingsCard", () => {
     const host = label(de.adminTournament.mailHost);
     const port = label(de.adminTournament.mailPort);
     const password = label(de.adminTournament.mailPassword);
-    expect(address).toHaveValue("");
+    expect(address).toHaveValue("username@example.com");
     expect(host).toHaveValue("smtp.example.com");
     expect(port).toHaveValue("465");
     expect(screen.getByText(de.adminTournament.mailPortHint)).toBeInTheDocument();
@@ -84,8 +84,8 @@ describe("MailSettingsCard", () => {
     };
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
-    expect(label(de.adminTournament.mailHost)).toHaveValue("smtp.example.org");
+    await waitFor(() => expect(label(de.adminTournament.mailHost)).toHaveValue("smtp.example.org"));
+    expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com");
     expect(label(de.adminTournament.mailPort)).toHaveValue("587");
     expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
     expect(screen.getByText(de.adminTournament.mailPasswordSet)).toBeInTheDocument();
@@ -93,10 +93,10 @@ describe("MailSettingsCard", () => {
   });
 
   it("prefills each missing field independently", async () => {
-    settings = { address: "username@example.com", host: null, port: null, password_set: true };
+    settings = { address: "other@example.com", host: null, port: null, password_set: true };
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("other@example.com"));
     expect(label(de.adminTournament.mailHost)).toHaveValue("smtp.example.com");
     expect(label(de.adminTournament.mailPort)).toHaveValue("465");
     expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
@@ -113,6 +113,7 @@ describe("MailSettingsCard", () => {
     const password = label(de.adminTournament.mailPassword);
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
 
+    await user.clear(address);
     await user.type(address, "not-an-address");
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
     await user.clear(address);
@@ -140,6 +141,8 @@ describe("MailSettingsCard", () => {
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
     await findLabel(de.adminTournament.mailAddress);
+    await waitFor(() => expect(label(de.adminTournament.mailPassword)).toBeRequired());
+    await user.clear(label(de.adminTournament.mailAddress));
     await user.type(label(de.adminTournament.mailAddress), "  username@example.com  ");
     await user.clear(label(de.adminTournament.mailHost));
     await user.type(label(de.adminTournament.mailHost), "  smtp.example.org  ");
@@ -164,7 +167,7 @@ describe("MailSettingsCard", () => {
     settings = {
       address: "username@example.com",
       host: "smtp.example.com",
-      port: 465,
+      port: 587,
       password_set: true,
     };
     let resolveGet!: (value: MailSettings) => void;
@@ -182,7 +185,8 @@ describe("MailSettingsCard", () => {
     expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
 
     resolveGet(settings);
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailPort)).toHaveValue("587"));
+    expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com");
     expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
     expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
   });
@@ -191,13 +195,13 @@ describe("MailSettingsCard", () => {
     settings = {
       address: "username@example.com",
       host: "smtp.example.com",
-      port: 465,
+      port: 587,
       password_set: true,
     };
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailPort)).toHaveValue("587"));
     await user.clear(label(de.adminTournament.mailPort));
     await user.type(label(de.adminTournament.mailPort), "70000");
     expect(label(de.adminTournament.mailPort)).toHaveValue("70000");
@@ -222,7 +226,8 @@ describe("MailSettingsCard", () => {
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailHost)).toHaveValue("smtp.example.org"));
+    expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com");
     expect(label(de.adminTournament.mailPassword)).toHaveValue("");
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
@@ -241,13 +246,13 @@ describe("MailSettingsCard", () => {
     settings = {
       address: "username@example.com",
       host: "smtp.example.com",
-      port: 465,
+      port: 587,
       password_set: true,
     };
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={requireOn} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailPort)).toHaveValue("587"));
     await user.click(screen.getByRole("switch", { name: de.adminTournament.mailRequire }));
     await user.clear(label(de.adminTournament.mailAddress));
     await user.clear(label(de.adminTournament.mailHost));
@@ -265,13 +270,13 @@ describe("MailSettingsCard", () => {
     settings = {
       address: "username@example.com",
       host: "smtp.example.com",
-      port: 465,
+      port: 587,
       password_set: true,
     };
     const user = userEvent.setup();
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("username@example.com"));
+    await waitFor(() => expect(label(de.adminTournament.mailPort)).toHaveValue("587"));
     await user.type(label(de.adminTournament.mailPassword), "secret");
     const base = mockFetch.getMockImplementation()!;
     mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -288,7 +293,7 @@ describe("MailSettingsCard", () => {
     expect(writes()).toEqual([
       ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
       ["PUT /tournaments/t1/mail-settings", {
-        address: "username@example.com", host: "smtp.example.com", port: 465, password: "secret",
+        address: "username@example.com", host: "smtp.example.com", port: 587, password: "secret",
       }],
     ]);
   });

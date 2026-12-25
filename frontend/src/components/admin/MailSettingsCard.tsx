@@ -21,7 +21,7 @@ export function MailSettingsCard({
   const { data, error, refetch } = useApi<MailSettings>(
     `/tournaments/${tournament.id}/mail-settings`
   );
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState("username@example.com");
   const [host, setHost] = useState("smtp.example.com");
   const [port, setPort] = useState<number | string>(465);
   const [password, setPassword] = useState("");
@@ -32,7 +32,7 @@ export function MailSettingsCard({
   useEffect(() => {
     if (!data) return;
     setPort(data.port ?? 465);
-    setAddress(data.address ?? "");
+    setAddress(data.address ?? "username@example.com");
     setHost(data.host ?? "smtp.example.com");
     setPassword("");
   }, [data]);
