@@ -31,6 +31,7 @@ class TournamentUpdate(BaseModel):
     area_id: uuid.UUID | None = None
     require_email: bool | None = None
     confirm_expiry_hours: Annotated[int, Field(ge=1, le=720)] | None = None
+    capacity: Annotated[int, Field(ge=1)] | None = None
 
     @field_validator(
         "name", "status", "max_rounds", "area_id", "require_email", "confirm_expiry_hours"
@@ -59,8 +60,28 @@ class TournamentResponse(BaseModel):
     area_name: str
     require_email: bool
     confirm_expiry_hours: int
+    capacity: int | None
 
     model_config = {"from_attributes": True}
+
+
+class PaymentSettings(BaseModel):
+    enabled: bool
+    deadline_days: int | None
+    info_de: str | None
+    info_en: str | None
+
+
+class PaymentSettingsUpdate(BaseModel):
+    enabled: bool
+    deadline_days: Annotated[int, Field(ge=1)] | None = None
+    info_de: str | None = None
+    info_en: str | None = None
+
+    @field_validator("info_de", "info_en", mode="before")
+    @classmethod
+    def _blank_info_is_none(cls, value):
+        return blank_to_none(value)
 
 
 class TournamentDetailResponse(TournamentResponse):

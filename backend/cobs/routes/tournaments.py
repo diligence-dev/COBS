@@ -60,6 +60,8 @@ from cobs.schemas.tournament import (
     JoinCheckRequest,
     JoinQuestions,
     JoinTournamentRequest,
+    PaymentSettings,
+    PaymentSettingsUpdate,
     PlayerSignupAnswers,
     SignupAnswerResponse,
     SignupQuestionResponse,
@@ -120,6 +122,7 @@ async def list_tournaments(
                 area_name=t.area.name,
                 require_email=t.require_email,
                 confirm_expiry_hours=t.confirm_expiry_hours,
+                capacity=t.capacity,
             )
         )
     return responses
@@ -176,6 +179,7 @@ async def create_tournament(
         area_name=area_name,
         require_email=tournament.require_email,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
+        capacity=tournament.capacity,
     )
 
 
@@ -207,6 +211,7 @@ async def my_tournaments(
             player_count=player_count or 0, cube_count=cube_count or 0,
             area_id=t.area_id, area_name=t.area.name,
             require_email=t.require_email, confirm_expiry_hours=t.confirm_expiry_hours,
+            capacity=t.capacity,
         ))
     return responses
 
@@ -312,6 +317,7 @@ async def get_tournament(
         area_name=tournament.area.name,
         require_email=tournament.require_email,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
+        capacity=tournament.capacity,
         players=players,
         cubes=cubes,
         signup_questions=tournament.signup_questions,
@@ -349,6 +355,14 @@ async def update_tournament(
     if required_mail and not tournament.mail_configured:
         raise HTTPException(
             status_code=422, detail="require_email: erst Mailkonto einrichten"
+        )
+    if (
+        "capacity" in body.model_fields_set
+        and body.capacity is not None
+        and not required_mail
+    ):
+        raise HTTPException(
+            status_code=422, detail="capacity: braucht aktivierte Mailbestätigung"
         )
 
     if body.max_rounds is not None:
@@ -393,6 +407,7 @@ async def update_tournament(
         area_name=tournament.area.name,
         require_email=tournament.require_email,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
+        capacity=tournament.capacity,
     )
 
 
@@ -838,6 +853,52 @@ async def update_mail_settings(
             tournament.mail_password_enc = encrypt_secret(password)
     await db.commit()
     return _mail_settings_response(tournament)
+
+
+def _payment_settings_response(tournament: Tournament) -> PaymentSettings:
+    return PaymentSettings(
+        enabled=tournament.payment_enabled,
+        deadline_days=tournament.payment_deadline_days,
+        info_de=tournament.payment_info_de,
+        info_en=tournament.payment_info_en,
+    )
+
+
+@router.get("/{tournament_id}/payment-settings", response_model=PaymentSettings)
+async def get_payment_settings(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    return _payment_settings_response(tournament)
+
+
+@router.put("/{tournament_id}/payment-settings", response_model=PaymentSettings)
+async def update_payment_settings(
+    tournament_id: uuid.UUID,
+    body: PaymentSettingsUpdate,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    if body.enabled and (
+        body.deadline_days is None or body.info_de is None or body.info_en is None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="payment_enabled: erst Zahlungsfrist und beide Texte setzen",
+        )
+    tournament.payment_enabled = body.enabled
+    tournament.payment_deadline_days = body.deadline_days
+    tournament.payment_info_de = body.info_de
+    tournament.payment_info_en = body.info_en
+    await db.commit()
+    return _payment_settings_response(tournament)
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)

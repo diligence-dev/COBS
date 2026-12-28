@@ -161,6 +161,9 @@ MATRIX: list[Row] = [
     Row("r71", "PUT", "/tournaments/{tournament_id}/mail-settings", T, MANAGERS,
         json={"port": 465, "address": "username@example.com", "host": "smtp.example.com",
               "password": "app-pw"}),
+    Row("r72", "GET", "/tournaments/{tournament_id}/payment-settings", T, MANAGERS),
+    Row("r73", "PUT", "/tournaments/{tournament_id}/payment-settings", T, MANAGERS,
+        json={"enabled": False, "deadline_days": 7, "info_de": "x", "info_en": "y"}),
 ]
 
 # Dependencies that grant or deny access; a route using one must be in MATRIX.

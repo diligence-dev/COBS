@@ -291,3 +291,61 @@ async def test_drop_frees_a_seat_and_sweep_promotes(client, db_session, monkeypa
     assert row.state == CONFIRMING and row.expires_at is not None
     assert [m["to"] for m in mail["confirmations"]][-1] == "bea@example.com"
     assert [m["to"] for m in mail["completions"]] == ["anna@example.com"]
+
+
+async def test_payment_settings_require_all_fields_when_enabled(client):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah)
+    put = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
+                           json={"enabled": True, "deadline_days": None,
+                                 "info_de": "", "info_en": ""})
+    assert put.status_code == 422
+    assert put.json()["detail"] == "payment_enabled: erst Zahlungsfrist und beide Texte setzen"
+    ok = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
+                          json={"enabled": True, "deadline_days": 7,
+                                "info_de": "Überweise 10€ an den Verein.",
+                                "info_en": "Transfer 10 EUR to the club."})
+    assert ok.status_code == 200 and ok.json()["enabled"] is True
+    get = await client.get(f"/tournaments/{tid}/payment-settings", headers=ah)
+    assert get.json()["deadline_days"] == 7
+
+
+async def test_disabling_payment_keeps_values(client):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah)
+    values = {
+        "deadline_days": 7,
+        "info_de": "Überweise 10€ an den Verein.",
+        "info_en": "Transfer 10 EUR to the club.",
+    }
+    enabled = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
+                               json={"enabled": True, **values})
+    assert enabled.status_code == 200
+    disabled = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
+                                json={"enabled": False, **values})
+    assert disabled.status_code == 200 and disabled.json()["enabled"] is False
+    get = await client.get(f"/tournaments/{tid}/payment-settings", headers=ah)
+    assert get.status_code == 200
+    assert get.json() == {"enabled": False, **values}
+
+
+async def test_capacity_requires_email(client):
+    ah = await admin_headers(client)
+    created = await client.post("/tournaments", json={"name": "No Mail"}, headers=ah)
+    assert created.status_code == 201
+    tid = created.json()["id"]
+    r = await client.patch(f"/tournaments/{tid}", headers=ah, json={"capacity": 5})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "capacity: braucht aktivierte Mailbestätigung"
+
+    mail_tid, _ = await make_mail_tournament(client, ah)
+    r = await client.patch(f"/tournaments/{mail_tid}", headers=ah,
+                           json={"require_email": True, "capacity": 5})
+    assert r.status_code == 200
+    assert r.json()["capacity"] == 5
+
+
+async def test_capacity_is_public(client):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah, capacity=5)
+    assert (await client.get(f"/tournaments/{tid}")).json()["capacity"] == 5
