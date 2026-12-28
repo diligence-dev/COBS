@@ -10,10 +10,12 @@ from tests.conftest import PW, TestSession
 from tests.casual_helpers import admin_headers
 
 
-async def make_mail_tournament(client: AsyncClient, ah: dict, *, hours: int = 48) -> tuple[str, str]:
+async def make_mail_tournament(
+    client: AsyncClient, ah: dict, *, hours: int = 48, capacity: int | None = None
+) -> tuple[str, str]:
     """Create an event with mail settings, require_email on, two questions.
 
-    Returns (tournament_id, join_token).
+    capacity sets Tournament.capacity. Returns (tournament_id, join_token).
     """
     cube_resp = await client.post(
         "/cubes", json={"name": f"Mail Cube {uuid.uuid4().hex[:8]}"}, headers=ah
@@ -48,6 +50,7 @@ async def make_mail_tournament(client: AsyncClient, ah: dict, *, hours: int = 48
         tournament.mail_username = "username@example.com"
         tournament.mail_password_enc = encrypt_secret("app-pw")
         tournament.confirm_expiry_hours = hours
+        tournament.capacity = capacity
         await session.commit()
 
     link_resp = await client.get(f"/tournaments/{tournament_id}/join-link", headers=ah)
@@ -56,13 +59,14 @@ async def make_mail_tournament(client: AsyncClient, ah: dict, *, hours: int = 48
 
 
 def fake_mail(monkeypatch) -> dict[str, list]:
-    """Replace cobs.logic.mail.send_confirmation and send_completion.
+    """Replace send_confirmation, send_completion and send_waitlisted.
 
-    Returns {"confirmations": [{"to", "username", "token"}], "completions": [...]}
+    Returns {"confirmations": [{"to", "username", "token"}],
+    "completions": [{"to", "username"}], "waitlisted": [{"to", "username"}]}
     """
     from cobs.logic import mail as mail_module
 
-    calls = {"confirmations": [], "completions": []}
+    calls = {"confirmations": [], "completions": [], "waitlisted": []}
 
     async def send_confirmation(tournament, *, to, username, token, expires_at):
         calls["confirmations"].append(
@@ -72,8 +76,12 @@ def fake_mail(monkeypatch) -> dict[str, list]:
     async def send_completion(tournament, *, to, username):
         calls["completions"].append({"to": to, "username": username})
 
+    async def send_waitlisted(tournament, *, to, username):
+        calls["waitlisted"].append({"to": to, "username": username})
+
     monkeypatch.setattr(mail_module, "send_confirmation", send_confirmation)
     monkeypatch.setattr(mail_module, "send_completion", send_completion)
+    monkeypatch.setattr(mail_module, "send_waitlisted", send_waitlisted)
     return calls
 
 

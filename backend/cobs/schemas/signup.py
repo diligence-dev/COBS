@@ -40,7 +40,7 @@ class MailSettingsUpdate(BaseModel):
 
 class PendingSignupResponse(BaseModel):
     email: str
-    expires_at: datetime
+    expires_at: datetime | None
 
 
 class PendingSignupInfo(BaseModel):

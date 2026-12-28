@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cobs.auth.jwt import hash_password, verify_password
-from cobs.logic import mail
+from cobs.logic import mail, waitlist
 from cobs.logic.players import (
     NAME_TAKEN_IN_TOURNAMENT,
     name_taken_in_tournament,
@@ -18,21 +18,26 @@ from cobs.logic.signup_links import (
     signup_token,
     token_matches,
 )
-from cobs.models.pending import PendingSignup
+from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament
 from cobs.models.user import User
 from cobs.routes.auth import find_user_by_login_name, validate_new_account
 
 CONFIRMATION_FAILED = (
-    "Die Bestätigungsmail konnte nicht verschickt werden. "
+    "Die Mail konnte nicht verschickt werden. "
     "Deine Anmeldung wurde nicht gespeichert."
 )
 
 
 async def delete_expired(db: AsyncSession) -> int:
-    """Remove pending signups whose deadline has passed."""
+    """Remove expired confirming signups."""
     now = datetime.now(timezone.utc)
-    result = await db.execute(delete(PendingSignup).where(PendingSignup.expires_at < now))
+    result = await db.execute(
+        delete(PendingSignup).where(
+            PendingSignup.expires_at < now,
+            PendingSignup.state == CONFIRMING,
+        )
+    )
     return result.rowcount
 
 
@@ -65,7 +70,7 @@ async def start_pending(
     answers: list,
     user: User | None = None,
 ) -> PendingSignup:
-    """Stage a signup, reserve the name and send a confirmation mail.
+    """Stage a signup, reserve the name and send a confirmation or waitlist mail.
 
     `user` is the authenticated account for logged-in join paths; a public
     caller passes its password instead. Only flushes; the caller commits. On
@@ -116,14 +121,24 @@ async def start_pending(
         for answer in validated
     ]
 
+    tournament = await db.scalar(
+        select(Tournament).where(Tournament.id == tournament.id).with_for_update()
+    )
+    waitlisted = tournament.capacity is not None and not await waitlist.seat_free(
+        db, tournament
+    )
+
     if existing is not None:
         row = existing
     else:
+        deadline = datetime.now(timezone.utc) + timedelta(
+            hours=tournament.confirm_expiry_hours
+        )
         row = PendingSignup(
             tournament_id=tournament.id,
             username_key=username_key,
-            expires_at=datetime.now(timezone.utc)
-            + timedelta(hours=tournament.confirm_expiry_hours),
+            state=WAITLISTED if waitlisted else CONFIRMING,
+            expires_at=None if waitlisted else deadline,
         )
         db.add(row)
 
@@ -137,15 +152,20 @@ async def start_pending(
 
     await db.flush()
 
-    token = signup_token(row.id, row.email)
     try:
-        await mail.send_confirmation(
-            tournament,
-            to=row.email,
-            username=row.username,
-            token=token,
-            expires_at=row.expires_at,
-        )
+        if row.state == WAITLISTED:
+            await mail.send_waitlisted(
+                tournament, to=row.email, username=row.username
+            )
+        else:
+            token = signup_token(row.id, row.email)
+            await mail.send_confirmation(
+                tournament,
+                to=row.email,
+                username=row.username,
+                token=token,
+                expires_at=row.expires_at,
+            )
     except RuntimeError:
         await db.rollback()
         raise HTTPException(status_code=502, detail=CONFIRMATION_FAILED)

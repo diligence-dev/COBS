@@ -1,11 +1,16 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select
+
+from cobs.logic import pending
 from cobs.logic.waitlist import reserved_seats, seat_free
 from cobs.models.area import Area
 from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament, TournamentPlayer
 from cobs.models.user import User
+from tests.casual_helpers import admin_headers
+from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
 async def test_waitlisted_row_has_nullable_deadline(db_session):
@@ -81,3 +86,50 @@ async def test_seat_free_without_capacity_is_always_true(db_session):
 
     open_seat, _ = await _add_tournament(db_session, player_count=2, capacity=3)
     assert await seat_free(db_session, open_seat)
+
+
+async def test_signup_at_full_capacity_lands_on_waitlist(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)                       # takes the last seat
+    second = await staged(client, tid, token, username="Bea", email="bea@example.com")
+    assert second["expires_at"] is None                    # D6: no deadline to show
+    row = (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.username_key == "bea"))).scalar_one()
+    assert row.state == WAITLISTED and row.expires_at is None
+    assert [m["to"] for m in mail["waitlisted"]] == ["bea@example.com"]
+    assert len(mail["confirmations"]) == 1                 # only Anna's
+
+
+async def test_replace_while_waitlisted_keeps_position(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)                       # seat gone
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    row = (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.username_key == "bea"))).scalar_one()
+    created, position_mail = row.created_at, len(mail["waitlisted"])
+    again = await staged(client, tid, token, username="Bea", email="bea@other.com")
+    await db_session.refresh(row)
+    assert row.state == WAITLISTED and row.created_at == created          # D4
+    assert row.email == "bea@other.com"
+    assert len(mail["waitlisted"]) == position_mail + 1                  # mail resent
+    assert len(mail["confirmations"]) == 1
+
+
+async def test_delete_expired_keeps_waitlisted_rows(db_session):
+    now = datetime.now(timezone.utc)
+    tid = uuid.uuid4()
+    db_session.add_all([
+        PendingSignup(tournament_id=tid, username="A", username_key="a", password_hash="x",
+                      email="a@example.com", answers=[], state=WAITLISTED, expires_at=None),
+        PendingSignup(tournament_id=tid, username="B", username_key="b", password_hash="x",
+                      email="b@example.com", answers=[], state=CONFIRMING,
+                      expires_at=now - timedelta(minutes=1)),
+    ])
+    await db_session.flush()
+    assert await pending.delete_expired(db_session) == 1
+    remaining = (await db_session.execute(select(PendingSignup))).scalars().all()
+    assert [r.username for r in remaining] == ["A"]
