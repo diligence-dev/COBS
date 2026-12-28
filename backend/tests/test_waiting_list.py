@@ -3,9 +3,11 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from cobs.logic import pending
+from cobs.logic import mail as mail_module
+from cobs.logic import pending, waitlist
 from cobs.logic.waitlist import reserved_seats, seat_free
 from cobs.models.area import Area
+from cobs.models.draft import Draft
 from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament, TournamentPlayer
 from cobs.models.user import User
@@ -178,3 +180,113 @@ async def test_confirmed_account_with_free_seat_joins_instantly(client, db_sessi
     assert r.status_code == 200 and "access_token" in r.json()
     rows = (await db_session.execute(select(PendingSignup))).scalars().all()
     assert [row.username_key for row in rows] == ["anna"]
+
+
+async def _set_capacity(db_session, tid: str, capacity: int) -> None:
+    tournament = await db_session.get(Tournament, uuid.UUID(tid))
+    tournament.capacity = capacity
+    await db_session.commit()
+
+
+async def test_sweep_promotes_fifo_while_seats_are_free(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=2)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    await staged(client, tid, token, username="Carla", email="carla@example.com")
+    await staged(client, tid, token, username="Dana", email="dana@example.com")
+    now = datetime.now(timezone.utc)
+    rows = (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.tournament_id == uuid.UUID(tid)))).scalars().all()
+    by_name = {row.username: row for row in rows}
+    for offset, name in enumerate(["Anna", "Bea", "Carla", "Dana"]):
+        by_name[name].created_at = now + timedelta(seconds=offset)
+    await _set_capacity(db_session, tid, 4)
+    await waitlist.run_sweep(db_session)
+    rows = (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.state == CONFIRMING).order_by(PendingSignup.created_at))).scalars().all()
+    assert [r.username for r in rows] == ["Anna", "Bea", "Carla", "Dana"]
+    assert [m["to"] for m in mail["confirmations"][-2:]] == ["carla@example.com", "dana@example.com"]
+    promoted = {r.username: r for r in rows}
+    for name in ("Carla", "Dana"):
+        assert promoted[name].expires_at > now + timedelta(hours=47)
+
+
+async def test_sweep_promotes_only_free_seats(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    await staged(client, tid, token, username="Carla", email="carla@example.com")
+    await waitlist.run_sweep(db_session)
+    rows = {r.username: r for r in (await db_session.execute(select(PendingSignup))).scalars().all()}
+    assert rows["Anna"].state == CONFIRMING and rows["Anna"].expires_at is not None
+    assert rows["Bea"].state == WAITLISTED and rows["Bea"].expires_at is None
+    assert rows["Carla"].state == WAITLISTED and rows["Carla"].expires_at is None
+    assert len(mail["confirmations"]) == 1
+
+
+async def test_sweep_skips_closed_registration(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    db_session.add(Draft(tournament_id=uuid.UUID(tid), round_number=1))
+    await db_session.commit()
+    await waitlist.run_sweep(db_session)
+    row = await db_session.scalar(select(PendingSignup).where(
+        PendingSignup.username_key == "bea"))
+    assert row.state == WAITLISTED and row.expires_at is None
+    assert len(mail["confirmations"]) == 1
+
+
+async def test_sweep_mail_failure_rolls_back(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=2)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    await staged(client, tid, token, username="Carla", email="carla@example.com")
+    await staged(client, tid, token, username="Dana", email="dana@example.com")
+    await _set_capacity(db_session, tid, 4)
+    fake_send = mail_module.send_confirmation
+    calls = 0
+
+    async def failing_send(tournament, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("smtp down")
+        await fake_send(tournament, **kwargs)
+
+    monkeypatch.setattr(mail_module, "send_confirmation", failing_send)
+    await waitlist.run_sweep(db_session)
+    rows = {r.username: r for r in (await db_session.execute(select(PendingSignup))).scalars().all()}
+    assert calls == 2
+    assert rows["Anna"].state == CONFIRMING and rows["Bea"].state == CONFIRMING
+    for name in ("Carla", "Dana"):
+        assert rows[name].state == WAITLISTED and rows[name].expires_at is None
+    assert [m["to"] for m in mail["confirmations"]][-1] == "carla@example.com"
+
+
+async def test_drop_frees_a_seat_and_sweep_promotes(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    r = await client.post(f"/signup-confirmations/{mail['confirmations'][-1]['token']}")
+    assert r.status_code == 200
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    player = await db_session.scalar(select(TournamentPlayer).where(
+        TournamentPlayer.tournament_id == uuid.UUID(tid)))
+    r = await client.patch(f"/tournaments/{tid}/players/{player.id}/drop", headers=ah)
+    assert r.status_code == 200
+    await waitlist.run_sweep(db_session)
+    row = await db_session.scalar(select(PendingSignup).where(
+        PendingSignup.username_key == "bea"))
+    assert row.state == CONFIRMING and row.expires_at is not None
+    assert [m["to"] for m in mail["confirmations"]][-1] == "bea@example.com"
+    assert [m["to"] for m in mail["completions"]] == ["anna@example.com"]

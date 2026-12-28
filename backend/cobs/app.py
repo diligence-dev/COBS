@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from cobs.config import settings
 from cobs.database import async_session
-from cobs.logic import pending
+from cobs.logic import waitlist
 from cobs.routes import areas, auth, batch_analysis, cube_pages, cubes, drafts, export, health, join_links, matches, optimizer_config, photos, rescue, simulate, simulate_draft, signup_confirmations, standings, team, test_data, timer, tournaments, users, votes, websocket
 
 logger = logging.getLogger(__name__)
@@ -20,8 +20,7 @@ async def _sweep_loop() -> None:
     while True:
         try:
             async with async_session() as db:
-                await pending.delete_expired(db)
-                await db.commit()
+                await waitlist.run_sweep(db)
         except Exception:
             logger.exception("Expired pending signup sweep failed")
         await asyncio.sleep(settings.confirm_sweep_seconds)
