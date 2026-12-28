@@ -1,11 +1,13 @@
 import enum
 import uuid
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy import JSON, Boolean, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from cobs.models.base import Base, TimestampMixin, new_join_token
+from cobs.models.pending import UtcDateTime
 
 
 class TournamentStatus(str, enum.Enum):
@@ -39,6 +41,13 @@ class Tournament(TimestampMixin, Base):
     confirm_expiry_hours: Mapped[int] = mapped_column(
         Integer, default=48, server_default="48"
     )
+    capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa.false()
+    )
+    payment_deadline_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_info_de: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_info_en: Mapped[str | None] = mapped_column(Text, nullable=True)
     mail_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     mail_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     mail_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -91,6 +100,10 @@ class TournamentPlayer(TimestampMixin, Base):
     game_wins: Mapped[int] = mapped_column(Integer, default=0)
     game_losses: Mapped[int] = mapped_column(Integer, default=0)
     dropped: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    paid: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa.false()
+    )
 
     tournament: Mapped["Tournament"] = relationship(back_populates="players")
     user: Mapped["User"] = relationship(back_populates="tournament_players")

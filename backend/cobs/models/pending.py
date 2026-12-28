@@ -7,6 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from cobs.models.base import Base, TimestampMixin
 
+WAITLISTED = "WAITLISTED"
+CONFIRMING = "CONFIRMING"
+
 
 class UtcDateTime(TypeDecorator):
     """DateTime that stores UTC and returns timezone-aware values.
@@ -45,7 +48,10 @@ class PendingSignup(TimestampMixin, Base):
     last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     email: Mapped[str] = mapped_column(String(254), nullable=False)
     answers: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    state: Mapped[str] = mapped_column(
+        String(16), default=CONFIRMING, server_default=CONFIRMING
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
