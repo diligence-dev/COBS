@@ -1,7 +1,11 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
+from cobs.logic.waitlist import reserved_seats, seat_free
+from cobs.models.area import Area
 from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament, TournamentPlayer
+from cobs.models.user import User
 
 
 async def test_waitlisted_row_has_nullable_deadline(db_session):
@@ -22,3 +26,58 @@ def test_new_columns_and_defaults():
     assert t.payment_deadline_days.nullable and t.payment_info_de.nullable and t.payment_info_en.nullable
     assert tp.paid.default.arg is False and tp.confirmed_at.nullable
     assert p.state.default.arg == CONFIRMING and p.state.nullable is False
+
+
+async def _add_tournament(session, *, capacity=None, player_count=0):
+    area = Area(name=f"Area {uuid.uuid4().hex}")
+    session.add(area)
+    await session.flush()
+    tournament = Tournament(
+        name="Event", join_code=uuid.uuid4().hex[:8], area_id=area.id, capacity=capacity
+    )
+    session.add(tournament)
+    await session.flush()
+    players = []
+    for _ in range(player_count):
+        user = User(username=f"user-{uuid.uuid4().hex}", password_hash="x")
+        session.add(user)
+        await session.flush()
+        player = TournamentPlayer(tournament_id=tournament.id, user_id=user.id)
+        session.add(player)
+        players.append(player)
+    await session.flush()
+    return tournament, players
+
+
+def _pending(tournament_id, username, *, state, expires_at):
+    return PendingSignup(
+        tournament_id=tournament_id, username=username, username_key=username,
+        password_hash="x", email=f"{username}@example.com", answers=[],
+        state=state, expires_at=expires_at,
+    )
+
+
+async def test_reserved_seats_counts_players_and_confirming(db_session):
+    now = datetime.now(timezone.utc)
+    tournament, players = await _add_tournament(db_session, player_count=2)
+    players[1].dropped = True
+    db_session.add_all([
+        _pending(tournament.id, "confirming", state=CONFIRMING,
+                 expires_at=now + timedelta(hours=1)),
+        _pending(tournament.id, "expired", state=CONFIRMING,
+                 expires_at=now - timedelta(hours=1)),
+        _pending(tournament.id, "waitlisted", state=WAITLISTED, expires_at=None),
+    ])
+    await db_session.flush()
+    assert await reserved_seats(db_session, tournament.id) == 2
+
+
+async def test_seat_free_without_capacity_is_always_true(db_session):
+    unlimited, _ = await _add_tournament(db_session, player_count=3, capacity=None)
+    assert await seat_free(db_session, unlimited)
+
+    full, _ = await _add_tournament(db_session, player_count=2, capacity=2)
+    assert not await seat_free(db_session, full)
+
+    open_seat, _ = await _add_tournament(db_session, player_count=2, capacity=3)
+    assert await seat_free(db_session, open_seat)
