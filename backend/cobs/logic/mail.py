@@ -11,6 +11,8 @@ from cobs.logic.mail_text import (
     confirmation_parts,
     confirmation_subject,
     format_deadline,
+    waitlisted_parts,
+    waitlisted_subject,
 )
 from cobs.logic.secrets import decrypt_secret
 from cobs.models.tournament import Tournament
@@ -107,6 +109,32 @@ async def send_completion(
         Message(
             to=to,
             subject=completion_subject(tournament.name),
+            text=text,
+            html=html,
+        ),
+    )
+
+
+async def send_waitlisted(
+    tournament: Tournament,
+    *,
+    to: str,
+    username: str,
+) -> None:
+    if not tournament.mail_configured:
+        raise RuntimeError("tournament has no mail account")
+    account = MailAccount(
+        host=tournament.mail_host,
+        port=tournament.mail_port or 587,
+        username=tournament.mail_username or None,
+        password=_decrypt_password(tournament.mail_password_enc),
+    )
+    text, html = waitlisted_parts(tournament.name, username)
+    await _send(
+        account,
+        Message(
+            to=to,
+            subject=waitlisted_subject(tournament.name),
             text=text,
             html=html,
         ),

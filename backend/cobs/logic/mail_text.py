@@ -22,6 +22,10 @@ def completion_subject(tournament_name: str) -> str:
     return f"{tournament_name} - Anmeldung vollständig"
 
 
+def waitlisted_subject(tournament_name: str) -> str:
+    return f"{tournament_name} - Anmeldung auf der Warteliste"
+
+
 def confirmation_parts(
     tournament_name: str, username: str, url: str, deadline: str
 ) -> tuple[str, str]:
@@ -117,6 +121,48 @@ def completion_parts(
         "<li>see seatings, pairings, standings</li>\n"
         "<li>enter results.</li>\n"
         "</ul>\n"
+        "</div>"
+    )
+    return text, html
+
+
+def waitlisted_parts(tournament_name: str, username: str) -> tuple[str, str]:
+    text = (
+        f"Hallo {username},\n"
+        f"wir haben deine Anmeldung für das {tournament_name} erhalten.\n"
+        "Das Turnier ist gerade voll, deshalb bist du auf der Warteliste.\n"
+        "Sobald ein Platz frei wird, bekommst du eine Mail mit einem Bestätigungslink - "
+        "nur damit ist dein Platz sicher.\n"
+        "Wichtig: Läuft dieser Bestätigungslink ab, wird deine Anmeldung vollständig gelöscht. "
+        "Du müsstest dich dann neu anmelden und landest am Ende der Warteliste.\n"
+        "\n"
+        "- - - English - - -\n"
+        "\n"
+        f"Hi {username},\n"
+        f"we received your signup for the {tournament_name}.\n"
+        "The tournament is currently full, so you are on the waiting list.\n"
+        "As soon as a seat opens up you will get a mail with a confirmation link - "
+        "only with that your spot is secured.\n"
+        "Important: If that confirmation link expires, your signup is deleted entirely. "
+        "You would have to sign up again and would land at the end of the waiting list.\n"
+    )
+    html = (
+        f'<div style="{_DIV_STYLE}">\n'
+        f"<p>Hallo {username},<br>\n"
+        f"wir haben deine Anmeldung für das {tournament_name} erhalten.<br>\n"
+        "Das Turnier ist gerade voll, deshalb bist du auf der Warteliste.<br>\n"
+        "Sobald ein Platz frei wird, bekommst du eine Mail mit einem Bestätigungslink - "
+        "nur damit ist dein Platz sicher.<br>\n"
+        "Wichtig: Läuft dieser Bestätigungslink ab, wird deine Anmeldung vollständig gelöscht. "
+        "Du müsstest dich dann neu anmelden und landest am Ende der Warteliste.</p>\n"
+        "<p>- - - English - - -</p>\n"
+        f"<p>Hi {username},<br>\n"
+        f"we received your signup for the {tournament_name}.<br>\n"
+        "The tournament is currently full, so you are on the waiting list.<br>\n"
+        "As soon as a seat opens up you will get a mail with a confirmation link - "
+        "only with that your spot is secured.<br>\n"
+        "Important: If that confirmation link expires, your signup is deleted entirely. "
+        "You would have to sign up again and would land at the end of the waiting list.</p>\n"
         "</div>"
     )
     return text, html
