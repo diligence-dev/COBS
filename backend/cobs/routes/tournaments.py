@@ -20,6 +20,7 @@ from cobs.auth.dependencies import (
 )
 from cobs.auth.jwt import create_access_token, hash_password, verify_password
 from cobs.database import get_db
+from cobs.logic import waitlist
 from cobs.logic.areas import resolve_area_for_create
 from cobs.logic.pending import confirmed_with, start_pending
 from cobs.logic.players import (
@@ -455,8 +456,9 @@ async def join_tournament(
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Tournament is finished")
 
-    if tournament.require_email and not confirmed_with(
-        await find_user_by_login_name(db, body.username), body.email
+    if tournament.require_email and (
+        not confirmed_with(await find_user_by_login_name(db, body.username), body.email)
+        or not await waitlist.seat_free(db, tournament)
     ):
         row = await start_pending(
             db,
@@ -507,7 +509,10 @@ async def join_tournament_authenticated(
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Turnier ist beendet")
 
-    if tournament.require_email and not confirmed_with(user, body.email):
+    if tournament.require_email and (
+        not confirmed_with(user, body.email)
+        or not await waitlist.seat_free(db, tournament)
+    ):
         row = await start_pending(
             db,
             tournament,

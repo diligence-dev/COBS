@@ -10,6 +10,7 @@ from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament, TournamentPlayer
 from cobs.models.user import User
 from tests.casual_helpers import admin_headers
+from tests.conftest import PW
 from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
@@ -133,3 +134,47 @@ async def test_delete_expired_keeps_waitlisted_rows(db_session):
     assert await pending.delete_expired(db_session) == 1
     remaining = (await db_session.execute(select(PendingSignup))).scalars().all()
     assert [r.username for r in remaining] == ["A"]
+
+
+async def _confirmed_account(client, db_session, username: str, email: str) -> dict:
+    reg = await client.post("/auth/register", json={
+        "username": username, "password": PW, "first_name": "A", "last_name": "B"})
+    assert reg.status_code == 201
+    user = await db_session.scalar(select(User).where(User.username == username))
+    user.email = email
+    user.email_confirmed_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    login = await client.post("/auth/login", json={"username": username, "password": PW})
+    assert login.status_code == 200
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+async def test_confirmed_account_at_capacity_is_waitlisted(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)                       # seat gone
+    headers = await _confirmed_account(client, db_session, "Player", "that@example.com")
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    r = await client.post("/tournaments/join-by-code", headers=headers,
+                          json={"join_code": code, "email": "that@example.com"})
+    assert r.status_code == 202 and r.json()["expires_at"] is None
+    row = (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.username_key == "player"))).scalar_one()
+    assert row.state == WAITLISTED and row.user_id is not None
+    assert [m["to"] for m in mail["waitlisted"]][-1] == "that@example.com"
+
+
+async def test_confirmed_account_with_free_seat_joins_instantly(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=2)
+    fake_mail(monkeypatch)
+    await staged(client, tid, token)                       # one seat left
+    await _confirmed_account(client, db_session, "Player", "that@example.com")
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    r = await client.post("/tournaments/join", json={
+        "join_code": code, "username": "Player", "password": PW,
+        "first_name": "A", "last_name": "B", "email": "that@example.com"})
+    assert r.status_code == 200 and "access_token" in r.json()
+    rows = (await db_session.execute(select(PendingSignup))).scalars().all()
+    assert [row.username_key for row in rows] == ["anna"]

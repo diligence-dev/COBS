@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 from cobs.auth.dependencies import get_current_user
 from cobs.auth.jwt import create_access_token, verify_password
 from cobs.database import get_db
+from cobs.logic import waitlist
 from cobs.logic.pending import confirmed_with, start_pending
 from cobs.logic.players import (
     NAME_TAKEN_IN_TOURNAMENT,
@@ -176,7 +177,11 @@ async def join_with_account(
 
     if tournament.require_email:
         user = await find_user_by_login_name(db, body.username)
-        if user is not None and confirmed_with(user, body.email):
+        if (
+            user is not None
+            and confirmed_with(user, body.email)
+            and await waitlist.seat_free(db, tournament)
+        ):
             if not verify_password(body.password, user.password_hash):
                 raise HTTPException(status_code=401, detail="Invalid password")
             tournament_id = await _join_account(db, tournament, user, body.answers)
@@ -221,7 +226,10 @@ async def join_logged_in(
     db: AsyncSession = Depends(get_db),
 ):
     tournament = await _load(token, db)
-    if tournament.require_email and not confirmed_with(user, body.email):
+    if tournament.require_email and (
+        not confirmed_with(user, body.email)
+        or not await waitlist.seat_free(db, tournament)
+    ):
         row = await start_pending(
             db,
             tournament,
