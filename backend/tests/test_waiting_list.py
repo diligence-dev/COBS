@@ -234,6 +234,7 @@ async def test_sweep_skips_closed_registration(client, db_session, monkeypatch):
     mail = fake_mail(monkeypatch)
     await staged(client, tid, token)
     await staged(client, tid, token, username="Bea", email="bea@example.com")
+    await _set_capacity(db_session, tid, 2)  # one free seat for Bea
     db_session.add(Draft(tournament_id=uuid.UUID(tid), round_number=1))
     await db_session.commit()
     await waitlist.run_sweep(db_session)
