@@ -6,8 +6,8 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiFetch } from "../../api/client";
 import type {
-  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PlayerSignupAnswers, PodStandings, StandingsEntry,
-  TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
+  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PaymentStatusEntry, PlayerSignupAnswers, PodStandings,
+  StandingsEntry, TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
 } from "../../api/types";
 import type { AuthUser } from "../../hooks/useAuth";
 import { makeAuthUser } from "../../test/authUser";
@@ -69,6 +69,7 @@ function deferred<T>() {
 const tournamentBase = {
   id: "t1", name: "Cube Night", status: "DRAFTING", join_code: "X", max_rounds: 3, is_test: false,
   seed: null, player_count: 2, cube_count: 1, area_id: "a1", area_name: "Berlin",
+  payment_enabled: false,
   signup_questions: [],
   players: [
     { id: "tp1", user_id: "u1", username: "max", match_points: 0, game_wins: 0, game_losses: 0, dropped: false },
@@ -129,6 +130,7 @@ let drafts: Draft[];
 let matches: Record<string, Match[]>;
 let signupAnswers: PlayerSignupAnswers[];
 let waitlistRows: WaitlistEntry[];
+let paymentStatus: PaymentStatusEntry[];
 /** Requests a test answers by hand, keyed "METHOD path"; each entry is used once. */
 let held: Record<string, ReturnType<typeof deferred<unknown>>[]>;
 
@@ -151,12 +153,23 @@ beforeEach(() => {
   matches = {};
   signupAnswers = [];
   waitlistRows = [];
+  paymentStatus = [];
   held = {};
   eventHandlers.clear();
   mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${path}`;
     const waiting = held[key]?.shift();
     if (waiting) return waiting.promise as never;
+    const paid = path.match(/^\/tournaments\/t1\/players\/([^/]+)\/paid$/);
+    if (paid && init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body)) as { paid: boolean };
+      paymentStatus = paymentStatus.map((entry) => (
+        entry.tp_id === paid[1]
+          ? { ...entry, paid: body.paid, overdue: entry.overdue && !body.paid }
+          : entry
+      ));
+      return { paid: body.paid } as never;
+    }
     if (init?.method && init.method !== "GET") return {} as never;
     if (path === "/tournaments/t1") return tournament as never;
     if (path === "/tournaments/t1/team") return TEAM as never;
@@ -167,6 +180,10 @@ beforeEach(() => {
     if (path === "/tournaments/t1/mail-settings") {
       return { port: null, address: null, host: null, password_set: false } as never;
     }
+    if (path === "/tournaments/t1/payment-settings") {
+      return { enabled: false, deadline_days: null, info_de: null, info_en: null } as never;
+    }
+    if (path === "/tournaments/t1/payment-status") return paymentStatus as never;
     if (path === "/tournaments/t1/pending-signups") return [] as never;
     if (path === "/tournaments/t1/waitlist") return waitlistRows as never;
     if (path === "/tournaments/t1/optimizer-config") return OPTIMIZER_CONFIG as never;
@@ -687,6 +704,77 @@ describe("AdminTournament players", () => {
     expect(within(row).getByText("Dropped")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
     expect(within(playerRow("max")).getByRole("button", { name: "Drop" })).toBeInTheDocument();
+  });
+});
+
+describe("AdminTournament payments", () => {
+  it("toggles paid and marks overdue players", async () => {
+    tournament = { ...tournamentBase, payment_enabled: true };
+    paymentStatus = [
+      { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
+      { tp_id: "tp2", username: "eva", paid: true, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
+    ];
+    const user = await openPlayersTab();
+
+    expect(await screen.findByRole("columnheader", { name: de.adminTournament.playerPaid })).toBeInTheDocument();
+    expect(calls("GET /tournaments/t1/payment-status")).toBe(1);
+    const maxRow = await waitFor(() => playerRow("max"));
+    const evaRow = playerRow("eva");
+    expect(within(maxRow).getByText(de.adminTournament.playerOverdue)).toBeInTheDocument();
+    expect(within(evaRow).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    const maxSwitch = within(maxRow).getByRole("switch", { name: de.adminTournament.playerPaid });
+    const evaSwitch = within(evaRow).getByRole("switch", { name: de.adminTournament.playerPaid });
+    expect(maxSwitch).not.toBeChecked();
+    expect(evaSwitch).toBeChecked();
+
+    await user.click(maxSwitch);
+
+    await waitFor(() => expect(calls("PATCH /tournaments/t1/players/tp1/paid")).toBe(1));
+    const patch = mockFetch.mock.calls.find(
+      ([path, init]) => path === "/tournaments/t1/players/tp1/paid" && init?.method === "PATCH"
+    );
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ paid: true });
+    await waitFor(() => expect(calls("GET /tournaments/t1/payment-status")).toBe(2));
+    await waitFor(() => expect(within(playerRow("max")).getByRole(
+      "switch", { name: de.adminTournament.playerPaid }
+    )).toBeChecked());
+    expect(within(playerRow("max")).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+  });
+
+  it("shows no paid switch for a dropped player", async () => {
+    tournament = {
+      ...tournamentBase,
+      payment_enabled: true,
+      players: tournamentBase.players.map((p) => (p.id === "tp2" ? { ...p, dropped: true } : p)),
+    };
+    paymentStatus = [
+      { tp_id: "tp1", username: "max", paid: false, confirmed_at: null, overdue: false },
+      { tp_id: "tp2", username: "eva", paid: true, confirmed_at: null, overdue: false },
+    ];
+    await openPlayersTab();
+
+    const evaRow = await waitFor(() => playerRow("eva"));
+    expect(within(evaRow).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(playerRow("max")).getByRole(
+      "switch", { name: de.adminTournament.playerPaid }
+    )).toBeInTheDocument();
+  });
+
+  it("hides the paid column when payments are off", async () => {
+    tournament = { ...tournamentBase, payment_enabled: false };
+    await openPlayersTab();
+
+    await screen.findByRole("cell", { name: /^max/ });
+    expect(screen.queryByRole("columnheader", { name: de.adminTournament.playerPaid })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: de.adminTournament.playerPaid })).not.toBeInTheDocument();
+    expect(calls("GET /tournaments/t1/payment-status")).toBe(0);
+  });
+
+  it("mounts the payment settings card on the overview tab", async () => {
+    renderPage();
+
+    expect(await screen.findByText(de.adminTournament.paymentTitle)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: de.adminTournament.paymentEnabled })).toBeInTheDocument();
   });
 });
 

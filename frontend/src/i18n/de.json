@@ -380,7 +380,17 @@
     "waitlistEmpty": "Die Warteliste ist leer.",
     "waitlistDelete": "Löschen",
     "waitlistDeleteTitle": "Wartelisteneintrag löschen?",
-    "waitlistDeleteText": "Die Person verliert ihren Wartelistenplatz; es wird keine Mail verschickt."
+    "waitlistDeleteText": "Die Person verliert ihren Wartelistenplatz; es wird keine Mail verschickt.",
+    "paymentTitle": "Bezahlung",
+    "paymentEnabled": "Bezahlung aktivieren",
+    "paymentEnabledHint": "Braucht Zahlungsfrist und beide Texte.",
+    "paymentDeadlineDays": "Zahlungsfrist (Tage)",
+    "paymentInfoDe": "Zahlungsinformationen (Deutsch)",
+    "paymentInfoEn": "Zahlungsinformationen (Englisch)",
+    "paymentSaved": "Zahlungseinstellungen gespeichert.",
+    "paymentSaveFailed": "Zahlungseinstellungen konnten nicht gespeichert werden.",
+    "playerPaid": "Bezahlt",
+    "playerOverdue": "Überfällig"
   },
   "team": {
     "title": "Team",

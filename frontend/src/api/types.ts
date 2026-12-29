@@ -14,6 +14,7 @@ export interface Tournament {
   require_email: boolean;
   confirm_expiry_hours: number;
   capacity: number | null;
+  payment_enabled: boolean;
 }
 
 export interface TournamentDetail extends Tournament {
@@ -160,6 +161,23 @@ export interface MailSettings {
   address: string | null;
   host: string | null;
   password_set: boolean;
+}
+
+/** GET/PUT /tournaments/{id}/payment-settings. */
+export interface PaymentSettings {
+  enabled: boolean;
+  deadline_days: number | null;
+  info_de: string | null;
+  info_en: string | null;
+}
+
+/** GET /tournaments/{id}/payment-status: one player's payment state. */
+export interface PaymentStatusEntry {
+  tp_id: string;
+  username: string;
+  paid: boolean;
+  confirmed_at: string | null;
+  overdue: boolean;
 }
 
 export interface TournamentCube {

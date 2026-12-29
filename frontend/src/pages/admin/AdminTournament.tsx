@@ -30,6 +30,7 @@ import {
   Tooltip,
   Menu,
   SegmentedControl,
+  Switch,
 } from "@mantine/core";
 import {
   IconInfoCircle,
@@ -70,6 +71,7 @@ import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard"
 import { PendingSignupsCard } from "../../components/admin/PendingSignupsCard";
 import { WaitlistCard } from "../../components/admin/WaitlistCard";
 import { MailSettingsCard } from "../../components/admin/MailSettingsCard";
+import { PaymentSettingsCard } from "../../components/admin/PaymentSettingsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
 import { LazyImage } from "../../components/LazyImage";
@@ -84,7 +86,7 @@ import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
 import { pick } from "../../utils/signupQuestions";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -228,6 +230,7 @@ function OverviewTab({
       <JoinLinkCard tournament={tournament} />
       <SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />
       <MailSettingsCard tournament={tournament} onRefetch={onRefetch} />
+      <PaymentSettingsCard tournament={tournament} onRefetch={onRefetch} />
       <Table>
         <Table.Tbody>
           <Table.Tr>
@@ -632,6 +635,7 @@ function PlayersTab({
   const [dropping, setDropping] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savingPaid, setSavingPaid] = useState<string | null>(null);
   const casual = tournament.is_casual;
   const { data: voteSummary } = useApi<CubeVoteSummary[]>(
     casual ? null : `/tournaments/${tournament.id}/votes/summary`
@@ -645,6 +649,19 @@ function PlayersTab({
       (signupAnswers ?? []).map((entry) => [entry.tournament_player_id, entry.answers])
     ),
     [signupAnswers]
+  );
+  const {
+    data: paymentStatus,
+    error: paymentError,
+    refetch: refetchPaymentStatus,
+  } = useApi<PaymentStatusEntry[]>(
+    tournament.payment_enabled ? `/tournaments/${tournament.id}/payment-status` : null
+  );
+  const paymentByPlayer = useMemo(
+    () => Object.fromEntries(
+      (paymentStatus ?? []).map((entry) => [entry.tp_id, entry])
+    ),
+    [paymentStatus]
   );
 
   const playerVotes = useMemo(() => {
@@ -700,11 +717,27 @@ function PlayersTab({
     }
   };
 
+  const setPaid = async (tpId: string, paid: boolean) => {
+    setSavingPaid(tpId);
+    setError(null);
+    try {
+      await apiFetch(`/tournaments/${tournament.id}/players/${tpId}/paid`, {
+        method: "PATCH",
+        body: JSON.stringify({ paid }),
+      });
+      await awaitRefresh(refetchPaymentStatus());
+    } catch (e) {
+      setError(describeError(e, t));
+    } finally {
+      setSavingPaid(null);
+    }
+  };
+
   return (
     <Stack gap="sm">
-      {error && (
+      {(error || paymentError) && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
-          {error}
+          {error || paymentError}
         </Alert>
       )}
       <ScrollArea>
@@ -716,6 +749,7 @@ function PlayersTab({
               <Table.Th ta="right">W</Table.Th>
               <Table.Th ta="right">L</Table.Th>
               <Table.Th>Status</Table.Th>
+              {tournament.payment_enabled && <Table.Th>{t("adminTournament.playerPaid")}</Table.Th>}
               {!casual && <Table.Th>{t("adminTournament.votes")}</Table.Th>}
               {hasSignupQuestions && <Table.Th>{t("adminTournament.signupAnswers")}</Table.Th>}
               {canImpersonate && <Table.Th />}
@@ -730,6 +764,11 @@ function PlayersTab({
                     {p.is_guest && (
                       <Badge size="xs" variant="light" color="gray">
                         {t("adminTournament.guest")}
+                      </Badge>
+                    )}
+                    {paymentByPlayer[p.id]?.overdue && (
+                      <Badge size="xs" variant="light" color="red">
+                        {t("adminTournament.playerOverdue")}
                       </Badge>
                     )}
                     {!p.dropped && (
@@ -753,6 +792,19 @@ function PlayersTab({
                     </Badge>
                   )}
                 </Table.Td>
+                {tournament.payment_enabled && (
+                  <Table.Td>
+                    {!p.dropped && paymentByPlayer[p.id] ? (
+                      <Switch
+                        size="sm"
+                        aria-label={t("adminTournament.playerPaid")}
+                        checked={paymentByPlayer[p.id].paid}
+                        disabled={savingPaid === p.id}
+                        onChange={(e) => setPaid(p.id, e.currentTarget.checked)}
+                      />
+                    ) : "—"}
+                  </Table.Td>
+                )}
                 {!casual && (
                   <Table.Td>
                     {(() => {

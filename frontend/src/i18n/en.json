@@ -380,7 +380,17 @@
     "waitlistEmpty": "The waiting list is empty.",
     "waitlistDelete": "Delete",
     "waitlistDeleteTitle": "Delete waiting list entry?",
-    "waitlistDeleteText": "The person loses their waiting list spot; no mail is sent."
+    "waitlistDeleteText": "The person loses their waiting list spot; no mail is sent.",
+    "paymentTitle": "Payment",
+    "paymentEnabled": "Enable payments",
+    "paymentEnabledHint": "Needs a deadline and both texts.",
+    "paymentDeadlineDays": "Payment deadline (days)",
+    "paymentInfoDe": "Payment information (German)",
+    "paymentInfoEn": "Payment information (English)",
+    "paymentSaved": "Payment settings saved.",
+    "paymentSaveFailed": "Payment settings could not be saved.",
+    "playerPaid": "Paid",
+    "playerOverdue": "Overdue"
   },
   "team": {
     "title": "Team",
