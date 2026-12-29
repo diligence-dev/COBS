@@ -35,7 +35,7 @@ from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
 from cobs.models.draft import Draft
-from cobs.models.pending import PendingSignup
+from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import (
     SignupAnswer,
     SignupQuestion,
@@ -74,6 +74,7 @@ from cobs.schemas.tournament import (
     TournamentPlayerResponse,
     TournamentResponse,
     TournamentUpdate,
+    WaitlistEntry,
 )
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
@@ -763,11 +764,38 @@ async def list_pending_signups(
         select(PendingSignup)
         .where(
             PendingSignup.tournament_id == tournament_id,
+            PendingSignup.state == CONFIRMING,
             PendingSignup.expires_at > datetime.now(timezone.utc),
         )
         .order_by(PendingSignup.created_at)
     )
     return result.scalars().all()
+
+
+@router.get("/{tournament_id}/waitlist", response_model=list[WaitlistEntry])
+async def list_waitlist(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(PendingSignup)
+        .where(
+            PendingSignup.tournament_id == tournament_id,
+            PendingSignup.state == WAITLISTED,
+        )
+        .order_by(PendingSignup.created_at)
+    )
+    return [
+        WaitlistEntry(
+            id=row.id,
+            username=row.username,
+            email=row.email,
+            position=position,
+            created_at=row.created_at,
+        )
+        for position, row in enumerate(result.scalars().all(), start=1)
+    ]
 
 
 @router.delete("/{tournament_id}/pending-signups/{pending_id}", status_code=204)

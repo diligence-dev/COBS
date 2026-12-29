@@ -66,6 +66,14 @@ class TournamentResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WaitlistEntry(BaseModel):
+    id: uuid.UUID
+    username: str
+    email: str
+    position: int
+    created_at: datetime
+
+
 class PaymentSettings(BaseModel):
     enabled: bool
     deadline_days: int | None

@@ -453,3 +453,65 @@ async def test_payment_status_is_manager_only(client, db_session, monkeypatch):
     patch = await client.patch(f"/tournaments/{tid}/players/{uuid.uuid4()}/paid",
                                headers=headers, json={"paid": True})
     assert patch.status_code == 403
+
+
+async def _full_event_with_queue(client, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)                       # Anna takes the seat
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    await staged(client, tid, token, username="Carla", email="carla@example.com")
+    return ah, tid, mail
+
+
+async def test_waitlist_lists_positions_fifo(client, db_session, monkeypatch):
+    ah, tid, _ = await _full_event_with_queue(client, monkeypatch)
+    now = datetime.now(timezone.utc)
+    rows = {r.username: r for r in (await db_session.execute(select(PendingSignup).where(
+        PendingSignup.tournament_id == uuid.UUID(tid)))).scalars().all()}
+    rows["Bea"].created_at = now - timedelta(minutes=2)
+    rows["Carla"].created_at = now - timedelta(minutes=1)
+    await db_session.commit()
+    r = await client.get(f"/tournaments/{tid}/waitlist", headers=ah)
+    assert r.status_code == 200
+    entries = r.json()
+    assert [(w["username"], w["position"]) for w in entries] == [("Bea", 1), ("Carla", 2)]
+    assert set(entries[0]) == {"id", "username", "email", "position", "created_at"}
+
+
+async def test_waitlist_is_manager_only(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah, capacity=1)
+    fake_mail(monkeypatch)
+    headers = await _confirmed_account(client, db_session, "Player", "that@example.com")
+    r = await client.get(f"/tournaments/{tid}/waitlist", headers=headers)
+    assert r.status_code == 403
+
+
+async def test_pending_list_excludes_waitlisted(client, monkeypatch):
+    ah, tid, _ = await _full_event_with_queue(client, monkeypatch)
+    r = await client.get(f"/tournaments/{tid}/pending-signups", headers=ah)
+    assert r.status_code == 200
+    assert [p["username"] for p in r.json()] == ["Anna"]
+
+
+async def test_admin_delete_of_waitlisted_promotes_nothing(
+    client, db_session, monkeypatch
+):
+    ah, tid, mail = await _full_event_with_queue(client, monkeypatch)
+    bea = await db_session.scalar(select(PendingSignup).where(
+        PendingSignup.username_key == "bea"))
+    counts = (len(mail["confirmations"]), len(mail["waitlisted"]),
+              len(mail["completions"]))
+    r = await client.delete(f"/tournaments/{tid}/pending-signups/{bea.id}", headers=ah)
+    assert r.status_code == 204
+    await waitlist.run_sweep(db_session)
+    db_session.expire_all()
+    assert await db_session.scalar(select(PendingSignup).where(
+        PendingSignup.username_key == "bea")) is None
+    carla = await db_session.scalar(select(PendingSignup).where(
+        PendingSignup.username_key == "carla"))
+    assert carla.state == WAITLISTED and carla.expires_at is None
+    assert (len(mail["confirmations"]), len(mail["waitlisted"]),
+            len(mail["completions"])) == counts
