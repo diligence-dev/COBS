@@ -74,9 +74,9 @@ class PaymentSettings(BaseModel):
 
 class PaymentSettingsUpdate(BaseModel):
     enabled: bool
-    deadline_days: Annotated[int, Field(ge=1)] | None = None
-    info_de: str | None = None
-    info_en: str | None = None
+    deadline_days: Annotated[int, Field(ge=1)] | None
+    info_de: str | None
+    info_en: str | None
 
     @field_validator("info_de", "info_en", mode="before")
     @classmethod

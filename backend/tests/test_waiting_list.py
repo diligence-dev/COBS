@@ -324,6 +324,9 @@ async def test_disabling_payment_keeps_values(client):
     disabled = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
                                 json={"enabled": False, **values})
     assert disabled.status_code == 200 and disabled.json()["enabled"] is False
+    bare = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
+                            json={"enabled": False})
+    assert bare.status_code == 422
     get = await client.get(f"/tournaments/{tid}/payment-settings", headers=ah)
     assert get.status_code == 200
     assert get.json() == {"enabled": False, **values}
