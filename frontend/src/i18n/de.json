@@ -371,7 +371,16 @@
     "mailPassword": "Passwort",
     "mailPasswordSet": "Passwort gesetzt; leer lassen zum Beibehalten.",
     "mailSaved": "Mailkonto gespeichert.",
-    "mailSaveFailed": "Mailkonto konnte nicht gespeichert werden."
+    "mailSaveFailed": "Mailkonto konnte nicht gespeichert werden.",
+    "capacity": "Platzlimit",
+    "capacityHint": "Braucht aktivierte Mailbestätigung; leer = unbegrenzt.",
+    "waitlist": "Warteliste",
+    "waitlistPosition": "Position",
+    "waitlistSubmitted": "Angemeldet",
+    "waitlistEmpty": "Die Warteliste ist leer.",
+    "waitlistDelete": "Löschen",
+    "waitlistDeleteTitle": "Wartelisteneintrag löschen?",
+    "waitlistDeleteText": "Die Person verliert ihren Wartelistenplatz; es wird keine Mail verschickt."
   },
   "team": {
     "title": "Team",

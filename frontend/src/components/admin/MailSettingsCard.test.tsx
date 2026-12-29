@@ -153,7 +153,7 @@ describe("MailSettingsCard", () => {
 
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()).toEqual([
-      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48, capacity: null }],
       ["PUT /tournaments/t1/mail-settings", {
         address: "username@example.com", host: "smtp.example.org", port: 587, password: "secret",
       }],
@@ -209,7 +209,7 @@ describe("MailSettingsCard", () => {
 
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()).toEqual([
-      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48, capacity: null }],
       ["PUT /tournaments/t1/mail-settings", {
         address: "username@example.com", host: "smtp.example.com", port: 70000,
       }],
@@ -233,7 +233,7 @@ describe("MailSettingsCard", () => {
 
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()).toEqual([
-      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48, capacity: null }],
       ["PUT /tournaments/t1/mail-settings", {
         address: "username@example.com", host: "smtp.example.org", port: 587,
       }],
@@ -261,7 +261,7 @@ describe("MailSettingsCard", () => {
 
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()).toEqual([
-      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48, capacity: null }],
       ["PUT /tournaments/t1/mail-settings", { address: null, host: null, port: null }],
     ]);
   });
@@ -291,7 +291,7 @@ describe("MailSettingsCard", () => {
     expect(mockNotifySuccess).not.toHaveBeenCalled();
     expect(label(de.adminTournament.mailPassword)).toHaveValue("secret");
     expect(writes()).toEqual([
-      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48 }],
+      ["PATCH /tournaments/t1", { require_email: false, confirm_expiry_hours: 48, capacity: null }],
       ["PUT /tournaments/t1/mail-settings", {
         address: "username@example.com", host: "smtp.example.com", port: 587, password: "secret",
       }],

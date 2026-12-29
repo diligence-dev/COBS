@@ -13,6 +13,7 @@ export interface Tournament {
   area_name: string;
   require_email: boolean;
   confirm_expiry_hours: number;
+  capacity: number | null;
 }
 
 export interface TournamentDetail extends Tournament {
@@ -142,6 +143,15 @@ export interface PendingSignupInfo {
   username: string;
   email: string;
   expires_at: string;
+}
+
+/** GET /tournaments/{id}/waitlist: one person waiting for a free seat, first in first out. */
+export interface WaitlistEntry {
+  id: string;
+  username: string;
+  email: string;
+  position: number;
+  created_at: string;
 }
 
 /** GET/PUT /tournaments/{id}/mail-settings; the password itself is write-only. */

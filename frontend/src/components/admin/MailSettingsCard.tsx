@@ -27,6 +27,7 @@ export function MailSettingsCard({
   const [password, setPassword] = useState("");
   const [requireEmail, setRequireEmail] = useState(tournament.require_email);
   const [expiryHours, setExpiryHours] = useState<number | string>(tournament.confirm_expiry_hours);
+  const [capacity, setCapacity] = useState<number | string>(tournament.capacity ?? "");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export function MailSettingsCard({
           require_email: requireEmail,
           confirm_expiry_hours:
             typeof expiryHours === "number" ? expiryHours : tournament.confirm_expiry_hours,
+          capacity: typeof capacity === "number" ? capacity : null,
         }),
       });
       await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
@@ -125,13 +127,23 @@ export function MailSettingsCard({
         {data !== null && !complete && (
           <Text size="xs" c="dimmed">{t("adminTournament.mailRequireHint")}</Text>
         )}
-        <NumberInput
-          label={t("adminTournament.mailExpiryHours")}
-          value={expiryHours}
-          onChange={setExpiryHours}
-          min={1}
-          max={720}
-        />
+        <Group align="flex-start" gap="sm" grow>
+          <NumberInput
+            label={t("adminTournament.mailExpiryHours")}
+            value={expiryHours}
+            onChange={setExpiryHours}
+            min={1}
+            max={720}
+          />
+          <NumberInput
+            label={t("adminTournament.capacity")}
+            description={t("adminTournament.capacityHint")}
+            value={capacity}
+            onChange={setCapacity}
+            min={1}
+            allowDecimal={false}
+          />
+        </Group>
         <Group gap="sm">
           <Button loading={saving} onClick={save}>{t("common.save")}</Button>
         </Group>

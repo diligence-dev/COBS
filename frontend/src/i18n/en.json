@@ -371,7 +371,16 @@
     "mailPassword": "Password",
     "mailPasswordSet": "Password set; leave empty to keep it.",
     "mailSaved": "Mail account saved.",
-    "mailSaveFailed": "Mail account could not be saved."
+    "mailSaveFailed": "Mail account could not be saved.",
+    "capacity": "Capacity",
+    "capacityHint": "Needs email confirmation on; empty = unlimited.",
+    "waitlist": "Waiting list",
+    "waitlistPosition": "Position",
+    "waitlistSubmitted": "Submitted",
+    "waitlistEmpty": "The waiting list is empty.",
+    "waitlistDelete": "Delete",
+    "waitlistDeleteTitle": "Delete waiting list entry?",
+    "waitlistDeleteText": "The person loses their waiting list spot; no mail is sent."
   },
   "team": {
     "title": "Team",

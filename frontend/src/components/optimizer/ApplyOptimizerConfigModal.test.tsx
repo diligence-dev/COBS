@@ -32,7 +32,7 @@ function tournament(id: string, name: string, extra: Partial<Tournament> = {}): 
   return {
     id, name, status: "VOTING", join_code: "ABC", max_rounds: 3, is_test: false, is_casual: false,
     seed: null, player_count: 8, cube_count: 1, area_id: "a1", area_name: "Berlin",
-    require_email: false, confirm_expiry_hours: 48, ...extra,
+    require_email: false, confirm_expiry_hours: 48, capacity: null, ...extra,
   };
 }
 

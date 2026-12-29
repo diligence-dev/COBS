@@ -68,6 +68,7 @@ import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
 import { SignupAnswersTable } from "../../components/admin/SignupAnswersTable";
 import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
 import { PendingSignupsCard } from "../../components/admin/PendingSignupsCard";
+import { WaitlistCard } from "../../components/admin/WaitlistCard";
 import { MailSettingsCard } from "../../components/admin/MailSettingsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
@@ -1962,6 +1963,9 @@ export function AdminTournament() {
           <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
             {t("adminTournament.pendingSignups")}
           </Tabs.Tab>
+          <Tabs.Tab value="waitlist" leftSection={<IconClock size={16} />}>
+            {t("adminTournament.waitlist")}
+          </Tabs.Tab>
           <Tabs.Tab value="standings" leftSection={<IconTrophy size={16} />}>
             {t("adminTournament.standings")}
           </Tabs.Tab>
@@ -1986,6 +1990,9 @@ export function AdminTournament() {
         )}
         <Tabs.Panel value="pending">
           <PendingSignupsCard tournamentId={id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="waitlist">
+          <WaitlistCard tournamentId={id} />
         </Tabs.Panel>
         <Tabs.Panel value="standings">
           <StandingsTab tournamentId={id} standingsSignal={standingsSignal} />

@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiFetch } from "../../api/client";
 import type {
   Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PlayerSignupAnswers, PodStandings, StandingsEntry,
-  TeamMember, TournamentDetail, TournamentOptimizerConfig,
+  TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
 } from "../../api/types";
 import type { AuthUser } from "../../hooks/useAuth";
 import { makeAuthUser } from "../../test/authUser";
@@ -128,6 +128,7 @@ let tournament: TournamentDetail;
 let drafts: Draft[];
 let matches: Record<string, Match[]>;
 let signupAnswers: PlayerSignupAnswers[];
+let waitlistRows: WaitlistEntry[];
 /** Requests a test answers by hand, keyed "METHOD path"; each entry is used once. */
 let held: Record<string, ReturnType<typeof deferred<unknown>>[]>;
 
@@ -149,6 +150,7 @@ beforeEach(() => {
   drafts = [];
   matches = {};
   signupAnswers = [];
+  waitlistRows = [];
   held = {};
   eventHandlers.clear();
   mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -166,6 +168,7 @@ beforeEach(() => {
       return { port: null, address: null, host: null, password_set: false } as never;
     }
     if (path === "/tournaments/t1/pending-signups") return [] as never;
+    if (path === "/tournaments/t1/waitlist") return waitlistRows as never;
     if (path === "/tournaments/t1/optimizer-config") return OPTIMIZER_CONFIG as never;
     if (path === "/cubes" || path.endsWith("/votes/summary")) return [] as never;
     if (path === "/tournaments/t1/standings") return STANDINGS as never;
@@ -718,6 +721,60 @@ describe("AdminTournament signup answers", () => {
     expect(within(table).getByRole("row", { name: /^max/ })).toHaveTextContent("Burn");
     // No answer from eva, but she still has a row.
     expect(within(table).getByRole("row", { name: /^eva/ }).querySelectorAll("td")[1]).toBeEmptyDOMElement();
+  });
+});
+
+describe("AdminTournament waiting list", () => {
+  it("renders the waitlist tab", async () => {
+    tournament = {
+      ...tournamentBase,
+      capacity: 1,
+      require_email: true,
+      confirm_expiry_hours: 48,
+    } as TournamentDetail;
+    waitlistRows = [{
+      id: "w1",
+      username: "Bea",
+      email: "b@example.com",
+      position: 1,
+      created_at: "2026-12-28T17:04:00Z",
+    }];
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("tab", { name: de.adminTournament.waitlist }));
+
+    expect(await screen.findByText("Bea")).toBeInTheDocument();
+    expect(screen.getByText("b@example.com")).toBeInTheDocument();
+    expect(calls("GET /tournaments/t1/waitlist")).toBe(1);
+    expect(screen.getByRole("columnheader", { name: de.adminTournament.waitlistPosition })).toBeInTheDocument();
+  });
+
+  it("saves the capacity with the mail settings", async () => {
+    tournament = {
+      ...tournamentBase,
+      capacity: null,
+      require_email: true,
+      confirm_expiry_hours: 48,
+    } as TournamentDetail;
+    const user = userEvent.setup();
+    renderPage();
+
+    const capacity = await screen.findByLabelText(de.adminTournament.capacity);
+    await user.clear(capacity);
+    await user.type(capacity, "5");
+    const card = capacity.closest(".mantine-Card-root") as HTMLElement;
+    await user.click(within(card).getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(calls("PATCH /tournaments/t1")).toBe(1));
+    const patch = mockFetch.mock.calls.find(
+      ([path, init]) => path === "/tournaments/t1" && init?.method === "PATCH"
+    );
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+      require_email: true,
+      confirm_expiry_hours: 48,
+      capacity: 5,
+    });
   });
 });
 
