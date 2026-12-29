@@ -1,15 +1,15 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import i18n from "../i18n";
 import de from "../i18n/de.json";
 import { renderWithProviders } from "../test/render";
 import { SignupPendingStep } from "./SignupPendingStep";
 
-function renderStep() {
+function renderStep(expiresAt: string | null = "2026-12-29T17:04:00Z", email = "anna@example.com") {
   return renderWithProviders(
     <SignupPendingStep
-      email="anna@example.com"
-      expiresAt="2026-12-29T17:04:00Z"
+      email={email}
+      expiresAt={expiresAt}
       onResend={() => {}}
       loading={false}
       error=""
@@ -18,16 +18,23 @@ function renderStep() {
 }
 
 describe("SignupPendingStep", () => {
-  it("shows the address, the deadline and the resend button", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-27T17:04:00Z"));
+  it("shows the generic copy and the resend button without a deadline", () => {
     renderStep();
 
-    expect(screen.getByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
-    expect(screen.getByText(/29.12.2026, 18:04/)).toBeInTheDocument();
-    expect(screen.getByText(/innerhalb von 48h/)).toBeInTheDocument();
+    expect(screen.getByText("Wir haben eine Mail an anna@example.com geschickt, bitte folge den Anweisungen darin.")).toBeInTheDocument();
+    expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Bestätigungsmail erneut senden" })).toBeInTheDocument();
-    vi.useRealTimers();
+  });
+
+  it("shows the generic copy and no deadline when the signup is waitlisted", () => {
+    renderStep(null, "bea@example.com");
+
+    expect(screen.getByText("Wir haben eine Mail an bea@example.com geschickt, bitte folge den Anweisungen darin.")).toBeInTheDocument();
+    expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/01\.01\.1970/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bestätigungsmail erneut senden" })).toBeInTheDocument();
   });
 
   it("shows the pending hints without a dialog or token wording", () => {
@@ -41,14 +48,12 @@ describe("SignupPendingStep", () => {
     expect(screen.queryByText(/token/i)).toBeNull();
   });
 
-  it("keeps the German deadline format in English", async () => {
+  it("shows the generic English copy", async () => {
     await i18n.changeLanguage("en");
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-27T17:04:00Z"));
     renderStep();
 
-    expect(screen.getByText(/Mail sent to anna@example.com/)).toBeInTheDocument();
-    expect(screen.getByText(/within 48h \(until 29.12.2026, 18:04\)/)).toBeInTheDocument();
-    vi.useRealTimers();
+    expect(screen.getByText("We sent a mail to anna@example.com, please follow the instructions in it.")).toBeInTheDocument();
+    expect(screen.queryByText(/within \d+h/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
   });
 });

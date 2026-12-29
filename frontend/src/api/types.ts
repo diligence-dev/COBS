@@ -133,7 +133,7 @@ export interface JoinQuestions {
 /** 202 response when a signup must confirm its mail address first. */
 export interface PendingSignupResponse {
   email: string;
-  expires_at: string;
+  expires_at: string | null;
 }
 
 /** GET /tournaments/{id}/pending-signups: one unconfirmed signup. */
