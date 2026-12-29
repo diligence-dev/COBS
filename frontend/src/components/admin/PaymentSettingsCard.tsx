@@ -21,7 +21,7 @@ export function PaymentSettingsCard({
   const { data, error, refetch } = useApi<PaymentSettings>(
     `/tournaments/${tournament.id}/payment-settings`
   );
-  const [enabled, setEnabled] = useState(tournament.payment_enabled);
+  const [enabled, setEnabled] = useState(false);
   const [deadlineDays, setDeadlineDays] = useState<number | string>("");
   const [infoDe, setInfoDe] = useState("");
   const [infoEn, setInfoEn] = useState("");

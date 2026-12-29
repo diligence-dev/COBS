@@ -21,7 +21,6 @@ const onRefetch = vi.fn();
 
 const tournament = {
   id: "t1",
-  payment_enabled: false,
 } as unknown as TournamentDetail;
 
 let settings: PaymentSettings;

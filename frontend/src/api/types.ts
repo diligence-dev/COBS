@@ -14,7 +14,6 @@ export interface Tournament {
   require_email: boolean;
   confirm_expiry_hours: number;
   capacity: number | null;
-  payment_enabled: boolean;
 }
 
 export interface TournamentDetail extends Tournament {

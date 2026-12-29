@@ -86,7 +86,7 @@ import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
 import { pick } from "../../utils/signupQuestions";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, PaymentSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -651,11 +651,16 @@ function PlayersTab({
     [signupAnswers]
   );
   const {
+    data: paymentSettings,
+    error: paymentSettingsError,
+  } = useApi<PaymentSettings>(`/tournaments/${tournament.id}/payment-settings`);
+  const paymentsEnabled = Boolean(paymentSettings?.enabled);
+  const {
     data: paymentStatus,
     error: paymentError,
     refetch: refetchPaymentStatus,
   } = useApi<PaymentStatusEntry[]>(
-    tournament.payment_enabled ? `/tournaments/${tournament.id}/payment-status` : null
+    paymentsEnabled ? `/tournaments/${tournament.id}/payment-status` : null
   );
   const paymentByPlayer = useMemo(
     () => Object.fromEntries(
@@ -735,9 +740,9 @@ function PlayersTab({
 
   return (
     <Stack gap="sm">
-      {(error || paymentError) && (
+      {(error || paymentSettingsError || paymentError) && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
-          {error || paymentError}
+          {error || paymentSettingsError || paymentError}
         </Alert>
       )}
       <ScrollArea>
@@ -749,7 +754,7 @@ function PlayersTab({
               <Table.Th ta="right">W</Table.Th>
               <Table.Th ta="right">L</Table.Th>
               <Table.Th>Status</Table.Th>
-              {tournament.payment_enabled && <Table.Th>{t("adminTournament.playerPaid")}</Table.Th>}
+              {paymentsEnabled && <Table.Th>{t("adminTournament.playerPaid")}</Table.Th>}
               {!casual && <Table.Th>{t("adminTournament.votes")}</Table.Th>}
               {hasSignupQuestions && <Table.Th>{t("adminTournament.signupAnswers")}</Table.Th>}
               {canImpersonate && <Table.Th />}
@@ -792,7 +797,7 @@ function PlayersTab({
                     </Badge>
                   )}
                 </Table.Td>
-                {tournament.payment_enabled && (
+                {paymentsEnabled && (
                   <Table.Td>
                     {!p.dropped && paymentByPlayer[p.id] ? (
                       <Switch
