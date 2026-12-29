@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel as PydanticBaseModel
@@ -60,8 +60,10 @@ from cobs.schemas.tournament import (
     JoinCheckRequest,
     JoinQuestions,
     JoinTournamentRequest,
+    PaidUpdate,
     PaymentSettings,
     PaymentSettingsUpdate,
+    PaymentStatusEntry,
     PlayerSignupAnswers,
     SignupAnswerResponse,
     SignupQuestionResponse,
@@ -899,6 +901,70 @@ async def update_payment_settings(
     tournament.payment_info_en = body.info_en
     await db.commit()
     return _payment_settings_response(tournament)
+
+
+@router.get("/{tournament_id}/payment-status", response_model=list[PaymentStatusEntry])
+async def get_payment_status(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    now = datetime.now(timezone.utc)
+    deadline = (
+        timedelta(days=tournament.payment_deadline_days)
+        if tournament.payment_deadline_days is not None
+        else None
+    )
+    result = await db.execute(
+        select(TournamentPlayer, User)
+        .join(User, User.id == TournamentPlayer.user_id)
+        .where(TournamentPlayer.tournament_id == tournament_id)
+        .order_by(TournamentPlayer.created_at)
+    )
+    entries = []
+    for tp, player_user in result.all():
+        overdue = (
+            tournament.payment_enabled
+            and not tp.paid
+            and not tp.dropped
+            and tp.confirmed_at is not None
+            and deadline is not None
+            and now > tp.confirmed_at + deadline
+        )
+        entries.append(
+            PaymentStatusEntry(
+                tp_id=tp.id,
+                username=player_user.username,
+                paid=tp.paid,
+                confirmed_at=tp.confirmed_at,
+                overdue=overdue,
+            )
+        )
+    return entries
+
+
+@router.patch("/{tournament_id}/players/{tp_id}/paid", response_model=PaidUpdate)
+async def set_player_paid(
+    tournament_id: uuid.UUID,
+    tp_id: uuid.UUID,
+    body: PaidUpdate,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tp = await db.scalar(
+        select(TournamentPlayer).where(
+            TournamentPlayer.id == tp_id,
+            TournamentPlayer.tournament_id == tournament_id,
+        )
+    )
+    if tp is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+    tp.paid = body.paid
+    await db.commit()
+    return PaidUpdate(paid=tp.paid)
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)

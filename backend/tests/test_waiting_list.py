@@ -12,7 +12,7 @@ from cobs.models.pending import CONFIRMING, WAITLISTED, PendingSignup
 from cobs.models.tournament import Tournament, TournamentPlayer
 from cobs.models.user import User
 from tests.casual_helpers import admin_headers
-from tests.conftest import PW
+from tests.conftest import NAMES, PW
 from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
@@ -365,3 +365,91 @@ async def test_confirm_completion_mail_carries_pay_deadline(client, monkeypatch)
     pay_deadline = mail["completions"][-1]["pay_deadline"]
     assert pay_deadline is not None
     assert pay_deadline - datetime.now(timezone.utc) >= timedelta(days=7) - timedelta(minutes=1)
+
+
+async def test_confirmed_at_is_set_on_every_join(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    mail = fake_mail(monkeypatch)
+
+    # mail path: staged + confirm
+    mail_tid, token = await make_mail_tournament(client, ah)
+    await staged(client, mail_tid, token)
+    r = await client.post(f"/signup-confirmations/{mail['confirmations'][-1]['token']}")
+    assert r.status_code == 200
+    tp = await db_session.scalar(select(TournamentPlayer).where(
+        TournamentPlayer.tournament_id == uuid.UUID(mail_tid)))
+    assert tp.confirmed_at is not None
+
+    # instant path: a require_email event with a confirmed account and a free seat
+    instant_tid, _ = await make_mail_tournament(client, ah, capacity=2)
+    await _confirmed_account(client, db_session, "Player", "that@example.com")
+    code = (await client.get(f"/tournaments/{instant_tid}")).json()["join_code"]
+    r = await client.post("/tournaments/join", json={
+        "join_code": code, "username": "Player", "password": PW,
+        "first_name": "A", "last_name": "B", "email": "that@example.com"})
+    assert r.status_code == 200 and "access_token" in r.json()
+    tp = await db_session.scalar(select(TournamentPlayer).where(
+        TournamentPlayer.tournament_id == uuid.UUID(instant_tid)))
+    assert tp.confirmed_at is not None
+
+    # plain path: an event without require_email
+    created = await client.post("/tournaments", json={"name": "Plain"}, headers=ah)
+    assert created.status_code == 201
+    plain_tid = created.json()["id"]
+    r = await client.post("/tournaments/join", json={
+        "join_code": created.json()["join_code"], "username": "PlainPlayer",
+        "password": PW, **NAMES})
+    assert r.status_code == 200
+    tp = await db_session.scalar(select(TournamentPlayer).where(
+        TournamentPlayer.tournament_id == uuid.UUID(plain_tid)))
+    assert tp.confirmed_at is not None
+
+
+async def _pay_tournament_player(client, db_session, ah, monkeypatch, *, payment):
+    tid, token = await make_mail_tournament(client, ah, capacity=5, payment=payment)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    r = await client.post(f"/signup-confirmations/{mail['confirmations'][-1]['token']}")
+    assert r.status_code == 200
+    tp = (await db_session.execute(select(TournamentPlayer))).scalar_one()
+    tp.confirmed_at = datetime.now(timezone.utc) - timedelta(days=8)  # overdue at 7
+    await db_session.commit()
+    return tid, tp
+
+
+async def test_payment_status_lists_and_computes_overdue(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, tp = await _pay_tournament_player(
+        client, db_session, ah, monkeypatch, payment=True)
+    status = (await client.get(f"/tournaments/{tid}/payment-status", headers=ah)).json()
+    assert status[0]["tp_id"] == str(tp.id)
+    assert status[0]["username"] == "Anna"
+    assert status[0]["paid"] is False and status[0]["overdue"] is True
+    assert status[0]["confirmed_at"] is not None
+    r = await client.patch(f"/tournaments/{tid}/players/{tp.id}/paid", headers=ah,
+                           json={"paid": True})
+    assert r.status_code == 200 and r.json()["paid"] is True
+    status = (await client.get(f"/tournaments/{tid}/payment-status", headers=ah)).json()
+    assert status[0]["paid"] is True and status[0]["overdue"] is False
+    missing = await client.patch(f"/tournaments/{tid}/players/{uuid.uuid4()}/paid",
+                                 headers=ah, json={"paid": True})
+    assert missing.status_code == 404
+
+
+async def test_overdue_needs_payment_enabled(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, _ = await _pay_tournament_player(
+        client, db_session, ah, monkeypatch, payment=False)
+    status = (await client.get(f"/tournaments/{tid}/payment-status", headers=ah)).json()
+    assert status[0]["paid"] is False and status[0]["overdue"] is False
+
+
+async def test_payment_status_is_manager_only(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah)
+    headers = await _confirmed_account(client, db_session, "Player", "that@example.com")
+    get = await client.get(f"/tournaments/{tid}/payment-status", headers=headers)
+    assert get.status_code == 403
+    patch = await client.patch(f"/tournaments/{tid}/players/{uuid.uuid4()}/paid",
+                               headers=headers, json={"paid": True})
+    assert patch.status_code == 403

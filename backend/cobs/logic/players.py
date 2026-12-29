@@ -2,6 +2,7 @@
 
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -118,7 +119,11 @@ async def add_player_to_tournament(
         await db.rollback()
         raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
-    tp = TournamentPlayer(tournament_id=tournament.id, user_id=user.id)
+    tp = TournamentPlayer(
+        tournament_id=tournament.id,
+        user_id=user.id,
+        confirmed_at=datetime.now(timezone.utc),
+    )
     db.add(tp)
     await db.flush()
 

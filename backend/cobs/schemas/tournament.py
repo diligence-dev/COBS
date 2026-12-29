@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
@@ -82,6 +83,18 @@ class PaymentSettingsUpdate(BaseModel):
     @classmethod
     def _blank_info_is_none(cls, value):
         return blank_to_none(value)
+
+
+class PaymentStatusEntry(BaseModel):
+    tp_id: uuid.UUID
+    username: str
+    paid: bool
+    confirmed_at: datetime | None
+    overdue: bool
+
+
+class PaidUpdate(BaseModel):
+    paid: bool
 
 
 class TournamentDetailResponse(TournamentResponse):
