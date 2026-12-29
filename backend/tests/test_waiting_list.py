@@ -352,3 +352,16 @@ async def test_capacity_is_public(client):
     ah = await admin_headers(client)
     tid, _ = await make_mail_tournament(client, ah, capacity=5)
     assert (await client.get(f"/tournaments/{tid}")).json()["capacity"] == 5
+
+
+async def test_confirm_completion_mail_carries_pay_deadline(client, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=5, payment=True)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    link = mail["confirmations"][-1]["token"]
+    r = await client.post(f"/signup-confirmations/{link}")
+    assert r.status_code == 200
+    pay_deadline = mail["completions"][-1]["pay_deadline"]
+    assert pay_deadline is not None
+    assert pay_deadline - datetime.now(timezone.utc) >= timedelta(days=7) - timedelta(minutes=1)

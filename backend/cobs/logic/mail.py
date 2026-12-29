@@ -93,6 +93,7 @@ async def send_completion(
     *,
     to: str,
     username: str,
+    pay_deadline: datetime | None = None,
 ) -> None:
     if not tournament.mail_configured:
         raise RuntimeError("tournament has no mail account")
@@ -103,7 +104,17 @@ async def send_completion(
         password=_decrypt_password(tournament.mail_password_enc),
     )
     url = f"{settings.public_base_url}/tournament/{tournament.id}"
-    text, html = completion_parts(tournament.name, username, url)
+    if pay_deadline is None:
+        text, html = completion_parts(tournament.name, username, url)
+    else:
+        text, html = completion_parts(
+            tournament.name,
+            username,
+            url,
+            payment_de=tournament.payment_info_de,
+            payment_en=tournament.payment_info_en,
+            deadline=format_deadline(pay_deadline),
+        )
     await _send(
         account,
         Message(

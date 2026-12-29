@@ -11,11 +11,18 @@ from tests.casual_helpers import admin_headers
 
 
 async def make_mail_tournament(
-    client: AsyncClient, ah: dict, *, hours: int = 48, capacity: int | None = None
+    client: AsyncClient,
+    ah: dict,
+    *,
+    hours: int = 48,
+    capacity: int | None = None,
+    payment: bool = False,
 ) -> tuple[str, str]:
     """Create an event with mail settings, require_email on, two questions.
 
-    capacity sets Tournament.capacity. Returns (tournament_id, join_token).
+    capacity sets Tournament.capacity; payment also stores payment settings
+    (deadline_days=7, fixed DE/EN texts) through the payment-settings PUT.
+    Returns (tournament_id, join_token).
     """
     cube_resp = await client.post(
         "/cubes", json={"name": f"Mail Cube {uuid.uuid4().hex[:8]}"}, headers=ah
@@ -53,6 +60,16 @@ async def make_mail_tournament(
         tournament.capacity = capacity
         await session.commit()
 
+    if payment:
+        pay_resp = await client.put(
+            f"/tournaments/{tournament_id}/payment-settings",
+            json={"enabled": True, "deadline_days": 7,
+                  "info_de": "Überweise 10€ an den Verein.",
+                  "info_en": "Transfer 10 EUR to the club."},
+            headers=ah,
+        )
+        assert pay_resp.status_code == 200, pay_resp.text
+
     link_resp = await client.get(f"/tournaments/{tournament_id}/join-link", headers=ah)
     assert link_resp.status_code == 200, link_resp.text
     return tournament_id, link_resp.json()["join_token"]
@@ -62,7 +79,8 @@ def fake_mail(monkeypatch) -> dict[str, list]:
     """Replace send_confirmation, send_completion and send_waitlisted.
 
     Returns {"confirmations": [{"to", "username", "token"}],
-    "completions": [{"to", "username"}], "waitlisted": [{"to", "username"}]}
+    "completions": [{"to", "username", "pay_deadline"}],
+    "waitlisted": [{"to", "username"}]}
     """
     from cobs.logic import mail as mail_module
 
@@ -73,8 +91,10 @@ def fake_mail(monkeypatch) -> dict[str, list]:
             {"to": to, "username": username, "token": token, "expires_at": expires_at}
         )
 
-    async def send_completion(tournament, *, to, username):
-        calls["completions"].append({"to": to, "username": username})
+    async def send_completion(tournament, *, to, username, pay_deadline=None):
+        calls["completions"].append(
+            {"to": to, "username": username, "pay_deadline": pay_deadline}
+        )
 
     async def send_waitlisted(tournament, *, to, username):
         calls["waitlisted"].append({"to": to, "username": username})

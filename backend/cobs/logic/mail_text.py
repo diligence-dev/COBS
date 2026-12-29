@@ -73,8 +73,33 @@ def confirmation_parts(
 
 
 def completion_parts(
-    tournament_name: str, username: str, url: str
+    tournament_name: str,
+    username: str,
+    url: str,
+    payment_de: str | None = None,
+    payment_en: str | None = None,
+    deadline: str | None = None,
 ) -> tuple[str, str]:
+    de_payment = (
+        f"{payment_de}\nBitte zahl bis zum {deadline}.\n"
+        if payment_de is not None and deadline is not None
+        else ""
+    )
+    en_payment = (
+        f"{payment_en}\nPlease pay by {deadline}.\n"
+        if payment_en is not None and deadline is not None
+        else ""
+    )
+    de_payment_html = (
+        f"<p>{payment_de}<br>\nBitte zahl bis zum {deadline}.</p>\n"
+        if payment_de is not None and deadline is not None
+        else ""
+    )
+    en_payment_html = (
+        f"<p>{payment_en}<br>\nPlease pay by {deadline}.</p>\n"
+        if payment_en is not None and deadline is not None
+        else ""
+    )
     text = (
         f"Hallo {username},\n"
         f"deine Anmeldung zum {tournament_name} ist vollständig, "
@@ -85,6 +110,7 @@ def completion_parts(
         "- Fotos von deinem Draft-Pool hochladen\n"
         "- seatings, pairings, standings sehen\n"
         "- Ergebnisse eintragen.\n"
+        f"{de_payment}"
         "\n"
         "- - - English - - -\n"
         "\n"
@@ -96,6 +122,7 @@ def completion_parts(
         "- upload draft pool photos\n"
         "- see seatings, pairings, standings\n"
         "- enter results.\n"
+        f"{en_payment}"
     )
     html = (
         f'<div style="{_DIV_STYLE}">\n'
@@ -110,6 +137,7 @@ def completion_parts(
         "<li>seatings, pairings, standings sehen</li>\n"
         "<li>Ergebnisse eintragen.</li>\n"
         "</ul>\n"
+        f"{de_payment_html}"
         "<p>- - - English - - -</p>\n"
         f"<p>Hi {username},<br>\n"
         f"your signup for {tournament_name} is complete, so cool to have you!!</p>\n"
@@ -121,6 +149,7 @@ def completion_parts(
         "<li>see seatings, pairings, standings</li>\n"
         "<li>enter results.</li>\n"
         "</ul>\n"
+        f"{en_payment_html}"
         "</div>"
     )
     return text, html

@@ -47,6 +47,31 @@ def test_completion_body_lists_what_the_page_offers():
     assert "- upload draft pool photos" in text
 
 
+def test_completion_payment_block_is_bilingual_and_dated():
+    text, html = completion_parts(
+        "Cube Open Potsdam 2027", "Anna", "http://x/tournament/abc",
+        payment_de="Überweise 10€ an den Verein.", payment_en="Transfer 10 EUR to the club.",
+        deadline="04.01.2027, 18:04",
+    )
+    de_block = text.split("- - - English - - -")[0]
+    en_block = text.split("- - - English - - -")[1]
+    assert "Überweise 10€ an den Verein." in de_block
+    assert "Bitte zahl bis zum 04.01.2027, 18:04." in de_block
+    assert "Transfer 10 EUR to the club." in en_block
+    assert "Please pay by 04.01.2027, 18:04." in en_block
+    assert "Bitte zahl bis zum" in html
+
+
+def test_completion_without_payment_is_unchanged():
+    text, html = completion_parts(
+        tournament_name="Cube Open Potsdam 2027", username="Anna",
+        url="http://x/tournament/abc",
+    )
+    assert "Bitte zahl" not in text and "Please pay" not in text
+    assert "Bitte zahl" not in html and "Please pay" not in html
+    assert "http://x/tournament/abc" in text and "http://x/tournament/abc" in html
+
+
 def test_waitlisted_subject():
     assert waitlisted_subject("Cube Open Potsdam 2027") == (
         "Cube Open Potsdam 2027 - Anmeldung auf der Warteliste"

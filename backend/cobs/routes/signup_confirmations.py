@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,8 +68,13 @@ async def confirm_signup(token: str, db: AsyncSession = Depends(get_db)):
     if created:
         await broadcast_player_joined(tournament_id, player)
 
+    pay_deadline = None
+    if tournament.payment_enabled and tournament.payment_deadline_days is not None:
+        pay_deadline = now + timedelta(days=tournament.payment_deadline_days)
     try:
-        await mail.send_completion(tournament, to=email, username=username)
+        await mail.send_completion(
+            tournament, to=email, username=username, pay_deadline=pay_deadline
+        )
     except Exception:
         logger.exception("completion mail could not be sent")
 
