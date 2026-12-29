@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from cobs.logic import mail as mail_module
 from cobs.logic import pending, waitlist
+from cobs.logic.signup_links import signup_token
 from cobs.logic.waitlist import reserved_seats, seat_free
 from cobs.models.area import Area
 from cobs.models.draft import Draft
@@ -136,6 +137,22 @@ async def test_delete_expired_keeps_waitlisted_rows(db_session):
     assert await pending.delete_expired(db_session) == 1
     remaining = (await db_session.execute(select(PendingSignup))).scalars().all()
     assert [r.username for r in remaining] == ["A"]
+
+
+async def test_waitlisted_token_is_invalid_and_keeps_row(client, db_session):
+    tournament, _ = await _add_tournament(db_session)
+    row = _pending(tournament.id, "Bea", state=WAITLISTED, expires_at=None)
+    db_session.add(row)
+    await db_session.flush()
+    token = signup_token(row.id, row.email)
+    row_id = row.id
+    await db_session.commit()
+    r = await client.post(f"/signup-confirmations/{token}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Link ungültig"
+    db_session.expire_all()
+    kept = await db_session.get(PendingSignup, row_id)
+    assert kept is not None and kept.state == WAITLISTED and kept.expires_at is None
 
 
 async def _confirmed_account(client, db_session, username: str, email: str) -> dict:

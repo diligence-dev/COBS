@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 @router.post("/signup-confirmations/{token}", response_model=ConfirmResponse)
 async def confirm_signup(token: str, db: AsyncSession = Depends(get_db)):
     pending = await load_pending_by_token(db, token)
+    if pending.expires_at is None:
+        raise HTTPException(status_code=404, detail="Link ungültig")
     if is_expired(pending.expires_at):
         await db.delete(pending)
         await db.commit()
