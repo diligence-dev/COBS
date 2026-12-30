@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel as PydanticBaseModel
 
 from cobs.logic.ws_manager import manager
@@ -20,7 +20,7 @@ from cobs.auth.dependencies import (
 )
 from cobs.auth.jwt import create_access_token, hash_password, verify_password
 from cobs.database import get_db
-from cobs.logic import waitlist
+from cobs.logic import mail, waitlist
 from cobs.logic.areas import resolve_area_for_create
 from cobs.logic.mail_text import (
     DEFAULT_COMPLETION_BODY,
@@ -36,6 +36,7 @@ from cobs.logic.players import (
 from cobs.logic.secrets import encrypt_secret
 from cobs.logic.signup_questions import (
     all_questions,
+    amount_answer_for_player,
     ensure_locked_questions,
     visible_questions,
 )
@@ -477,6 +478,7 @@ async def _check_casual_registration(
 @router.post("/join", response_model=TokenResponse)
 async def join_tournament(
     body: JoinTournamentRequest,
+    background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """Join a tournament by code. Creates player account if it doesn't exist."""
@@ -521,10 +523,28 @@ async def join_tournament(
     await _check_casual_registration(db, tournament, user)
     tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id, user_id = tournament.id, user.id
+    amount = ""
+    pay_deadline = None
+    if (
+        created
+        and tournament.signup_flow_enabled
+        and tournament.payment_deadline_days is not None
+    ):
+        amount = await amount_answer_for_player(db, tournament_id, tp.id)
+        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
 
     if created:
         await broadcast_player_joined(tournament_id, tp)
+        if pay_deadline is not None:
+            background.add_task(
+                mail.try_send_completion,
+                tournament,
+                to=user.email or "",
+                username=user.username,
+                amount=amount,
+                pay_deadline=pay_deadline,
+            )
     token = create_access_token(str(user_id))
     return TokenResponse(access_token=token, user_id=user_id)
 
@@ -532,6 +552,7 @@ async def join_tournament(
 @router.post("/join-by-code", status_code=200)
 async def join_tournament_authenticated(
     body: JoinByCodeRequest,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -568,10 +589,28 @@ async def join_tournament_authenticated(
     await _check_casual_registration(db, tournament, user)
     tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id = tournament.id
+    amount = ""
+    pay_deadline = None
+    if (
+        created
+        and tournament.signup_flow_enabled
+        and tournament.payment_deadline_days is not None
+    ):
+        amount = await amount_answer_for_player(db, tournament_id, tp.id)
+        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
 
     if created:
         await broadcast_player_joined(tournament_id, tp)
+        if pay_deadline is not None:
+            background.add_task(
+                mail.try_send_completion,
+                tournament,
+                to=user.email or "",
+                username=user.username,
+                amount=amount,
+                pay_deadline=pay_deadline,
+            )
     return {"ok": True, "tournament_id": str(tournament_id)}
 
 

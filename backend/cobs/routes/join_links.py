@@ -1,8 +1,9 @@
 """Public join link (QR code): guests join or find themselves, accounts join."""
 
 import uuid
+from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +12,7 @@ from starlette.responses import JSONResponse
 from cobs.auth.dependencies import get_current_user
 from cobs.auth.jwt import create_access_token, verify_password
 from cobs.database import get_db
+from cobs.logic import mail
 from cobs.logic.pending import needs_confirmation, start_pending
 from cobs.logic.players import (
     NAME_TAKEN_IN_TOURNAMENT,
@@ -22,7 +24,10 @@ from cobs.logic.players import (
     new_guest,
     registration_open,
 )
-from cobs.logic.signup_questions import visible_questions
+from cobs.logic.signup_questions import (
+    amount_answer_for_player,
+    visible_questions,
+)
 from cobs.models.tournament import Tournament, TournamentPlayer, TournamentStatus
 from cobs.models.user import User
 from cobs.routes.auth import find_user_by_login_name, username_taken
@@ -56,6 +61,7 @@ async def _join_account(
     tournament: Tournament,
     user: User,
     answers: list[SignupAnswerInput],
+    background: BackgroundTasks,
 ) -> uuid.UUID:
     """Let an account join (idempotent); commits and announces a new player.
     Returns the tournament id."""
@@ -66,9 +72,27 @@ async def _join_account(
         raise
     tp, created = await add_player_to_tournament(db, tournament, user, answers)
     tournament_id = tournament.id
+    amount = ""
+    pay_deadline = None
+    if (
+        created
+        and tournament.signup_flow_enabled
+        and tournament.payment_deadline_days is not None
+    ):
+        amount = await amount_answer_for_player(db, tournament_id, tp.id)
+        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
     if created:
         await broadcast_player_joined(tournament_id, tp)
+        if pay_deadline is not None:
+            background.add_task(
+                mail.try_send_completion,
+                tournament,
+                to=user.email or "",
+                username=user.username,
+                amount=amount,
+                pay_deadline=pay_deadline,
+            )
     return tournament_id
 
 
@@ -193,6 +217,7 @@ async def guest_session(
 async def join_with_account(
     token: str,
     body: AccountJoinRequest,
+    background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """Like /tournaments/join: find or create the account, then join."""
@@ -227,7 +252,7 @@ async def join_with_account(
         db, body.username, body.password, body.first_name, body.last_name
     )
     user_id = user.id
-    await _join_account(db, tournament, user, body.answers)
+    await _join_account(db, tournament, user, body.answers, background)
     return TokenResponse(
         access_token=create_access_token(str(user_id)), user_id=user_id
     )
@@ -270,6 +295,7 @@ async def me_check(
 @router.post("/me")
 async def join_logged_in(
     token: str,
+    background: BackgroundTasks,
     body: LoggedInJoinRequest = LoggedInJoinRequest(),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -293,5 +319,5 @@ async def join_logged_in(
                 email=row.email, expires_at=row.expires_at
             ).model_dump(mode="json"),
         )
-    tournament_id = await _join_account(db, tournament, user, body.answers)
+    tournament_id = await _join_account(db, tournament, user, body.answers, background)
     return {"tournament_id": str(tournament_id)}

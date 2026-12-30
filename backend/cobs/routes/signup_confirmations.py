@@ -1,4 +1,3 @@
-import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -17,6 +16,7 @@ from cobs.logic.players import (
     registration_open,
 )
 from cobs.logic.signup_links import is_expired
+from cobs.logic.signup_questions import amount_answer_for_player
 from cobs.models.pending import PendingSignup
 from cobs.models.tournament import Tournament
 from cobs.models.user import User
@@ -24,8 +24,6 @@ from cobs.routes.auth import find_user_by_login_name
 from cobs.schemas.signup import ConfirmResponse
 
 router = APIRouter(tags=["signup-confirmations"])
-
-logger = logging.getLogger(__name__)
 
 
 NAME_NOW_TAKEN = "Name ist inzwischen vergeben"
@@ -36,22 +34,6 @@ async def _discard(db: AsyncSession, pending_id: uuid.UUID) -> None:
     await db.rollback()
     await db.execute(delete(PendingSignup).where(PendingSignup.id == pending_id))
     await db.commit()
-
-
-async def _send_completion(
-    tournament: Tournament,
-    to: str,
-    username: str,
-    pay_deadline: datetime | None = None,
-) -> None:
-    """After the response: the player is registered whether or not this mail leaves."""
-    try:
-        await mail.send_completion(
-            tournament, to=to, username=username, pay_deadline=pay_deadline
-        )
-    except Exception as exc:
-        # Not the traceback: SMTP errors can quote the recipient's address.
-        logger.warning("completion mail could not be sent: %s", type(exc).__name__)
 
 
 @router.post("/signup-confirmations/{token}", response_model=ConfirmResponse)
@@ -107,11 +89,20 @@ async def confirm_signup(
     username = pending.username
     email = pending.email
     tournament_id = tournament.id
+    amount = ""
+    pay_deadline = None
     try:
         await db.flush()
         player, created = await add_player_to_tournament(
             db, tournament, user, [], checked_texts=checked_texts
         )
+        if (
+            created
+            and tournament.signup_flow_enabled
+            and tournament.payment_deadline_days is not None
+        ):
+            amount = await amount_answer_for_player(db, tournament_id, player.id)
+            pay_deadline = now + timedelta(days=tournament.payment_deadline_days)
         user_id = user.id
         await db.execute(delete(PendingSignup).where(PendingSignup.id == pending_id))
         await db.commit()
@@ -125,13 +116,15 @@ async def confirm_signup(
         raise
     if created:
         await broadcast_player_joined(tournament_id, player)
-
-    pay_deadline = None
-    if tournament.signup_flow_enabled and tournament.payment_deadline_days is not None:
-        pay_deadline = now + timedelta(days=tournament.payment_deadline_days)
-    background.add_task(
-        _send_completion, tournament, email, username, pay_deadline
-    )
+        if pay_deadline is not None:
+            background.add_task(
+                mail.try_send_completion,
+                tournament,
+                to=email,
+                username=username,
+                amount=amount,
+                pay_deadline=pay_deadline,
+            )
 
     return ConfirmResponse(
         access_token=create_access_token(str(user_id)),

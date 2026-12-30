@@ -1,17 +1,27 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
+from sqlalchemy import select
 
+from cobs.logic import mail as mail_module
 from cobs.logic.mail_text import (
     DEFAULT_COMPLETION_BODY,
     DEFAULT_COMPLETION_SUBJECT,
     PAYMENT_DETAILS_MARKER,
+    format_deadline,
 )
 from cobs.logic.signup_questions import all_questions, ensure_locked_questions
 from cobs.models.area import Area
-from cobs.models.tournament import SignupQuestion, Tournament
+from cobs.models.tournament import (
+    SignupQuestion,
+    Tournament,
+    TournamentPlayer,
+)
+from cobs.models.user import User
 from tests.casual_helpers import admin_headers, make_cube
-from tests.conftest import TestSession
+from tests.conftest import PW, TestSession
+from tests.mail_helpers import fake_mail, make_mail_tournament
 
 
 async def test_signup_flow_columns(db_session):
@@ -499,3 +509,198 @@ async def test_enable_preserves_mail_password_rules(
         async with TestSession() as session:
             stored = await session.get(Tournament, uuid.UUID(tid))
             assert stored.mail_password_enc == enc
+
+
+async def _confirmed_account(
+    client: AsyncClient,
+    db_session,
+    username: str,
+    email: str,
+) -> None:
+    reg = await client.post(
+        "/auth/register",
+        json={
+            "username": username,
+            "password": PW,
+            "first_name": "A",
+            "last_name": "B",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    user = await db_session.scalar(select(User).where(User.username == username))
+    user.email = email
+    user.email_confirmed_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+
+async def _amount_question(client: AsyncClient, token: str) -> str:
+    info = await client.get(f"/join-links/{token}")
+    assert info.status_code == 200, info.text
+    return next(
+        question["id"]
+        for question in info.json()["signup_questions"]
+        if question["system_key"] == "amount"
+    )
+
+
+async def test_instant_join_sends_completion_with_amount_and_deadline(
+    client, db_session, monkeypatch
+):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await _confirmed_account(client, db_session, "Clara", "clara@example.com")
+    amount_id = await _amount_question(client, token)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": code,
+            "username": "Clara",
+            "password": PW,
+            "first_name": "C",
+            "last_name": "D",
+            "email": "clara@example.com",
+            "answers": [{"question_id": amount_id, "text": "25 €"}],
+        },
+    )
+    assert r.status_code == 200, r.text
+
+    assert len(mail["completions"]) == 1
+    sent = mail["completions"][0]
+    assert sent["to"] == "clara@example.com"
+    assert sent["username"] == "Clara"
+    assert sent["amount"] == "25 €"
+    tp = await db_session.scalar(
+        select(TournamentPlayer).where(
+            TournamentPlayer.tournament_id == uuid.UUID(tid)
+        )
+    )
+    expected = tp.confirmed_at + timedelta(days=7)
+    assert abs((sent["pay_deadline"] - expected).total_seconds()) < 60
+
+
+async def test_existing_player_rejoin_sends_no_completion(
+    client, db_session, monkeypatch
+):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    mail = fake_mail(monkeypatch)
+    await _confirmed_account(client, db_session, "Clara", "clara@example.com")
+    amount_id = await _amount_question(client, token)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    payload = {
+        "join_code": code,
+        "username": "Clara",
+        "password": PW,
+        "first_name": "C",
+        "last_name": "D",
+        "email": "clara@example.com",
+        "answers": [{"question_id": amount_id, "text": "25 €"}],
+    }
+    first = await client.post("/tournaments/join", json=payload)
+    assert first.status_code == 200, first.text
+    assert len(mail["completions"]) == 1
+
+    second = await client.post("/tournaments/join", json=payload)
+    assert second.status_code == 200, second.text
+    assert len(mail["completions"]) == 1
+
+
+async def test_flag_off_join_sends_no_mail(client, monkeypatch):
+    ah = await admin_headers(client)
+    tid, _ = await make_mail_tournament(client, ah, enabled=False)
+    mail = fake_mail(monkeypatch)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": code,
+            "username": "Legacy",
+            "password": PW,
+            "first_name": "L",
+            "last_name": "P",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert mail["completions"] == []
+
+
+async def test_confirm_signup_sends_template_mail_with_amount(client, db_session, monkeypatch):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    sent_messages = []
+    calls = {"confirmations": [], "completions": []}
+    original_send_completion = mail_module.send_completion
+
+    async def send_confirmation_stub(tournament, *, to, username, token, expires_at):
+        calls["confirmations"].append(
+            {"to": to, "username": username, "token": token, "expires_at": expires_at}
+        )
+
+    async def recording_send_completion(
+        tournament, *, to, username, amount, pay_deadline
+    ):
+        calls["completions"].append(
+            {
+                "to": to,
+                "username": username,
+                "amount": amount,
+                "pay_deadline": pay_deadline,
+            }
+        )
+        await original_send_completion(
+            tournament,
+            to=to,
+            username=username,
+            amount=amount,
+            pay_deadline=pay_deadline,
+        )
+
+    async def capture_send(account, message):
+        sent_messages.append(message)
+
+    monkeypatch.setattr(mail_module, "send_confirmation", send_confirmation_stub)
+    monkeypatch.setattr(mail_module, "send_completion", recording_send_completion)
+    monkeypatch.setattr(mail_module, "_send", capture_send)
+
+    amount_id = await _amount_question(client, token)
+    r = await client.post(
+        f"/join-links/{token}/account",
+        json={
+            "username": "Anna",
+            "password": PW,
+            "first_name": "A",
+            "last_name": "B",
+            "email": "anna@example.com",
+            "answers": [{"question_id": amount_id, "text": "25 €"}],
+        },
+    )
+    assert r.status_code == 202, r.text
+    link = calls["confirmations"][-1]["token"]
+
+    r = await client.post(f"/signup-confirmations/{link}")
+    assert r.status_code == 200, r.text
+
+    assert len(calls["completions"]) == 1
+    sent = calls["completions"][0]
+    assert sent["to"] == "anna@example.com"
+    assert sent["username"] == "Anna"
+    assert sent["amount"] == "25 €"
+    tp = await db_session.scalar(
+        select(TournamentPlayer).where(
+            TournamentPlayer.tournament_id == uuid.UUID(tid)
+        )
+    )
+    expected = tp.confirmed_at + timedelta(days=7)
+    assert abs((sent["pay_deadline"] - expected).total_seconds()) < 60
+
+    assert len(sent_messages) == 1
+    message = sent_messages[0]
+    assert message.subject == "Mail Tournament - Anmeldung vollständig"
+    assert "25 €" in message.text
+    assert "Bank: Test" in message.text
+    assert format_deadline(sent["pay_deadline"]) in message.text
+    assert "25 €" in message.html

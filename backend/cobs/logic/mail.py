@@ -119,7 +119,8 @@ async def send_completion(
     *,
     to: str,
     username: str,
-    pay_deadline: datetime | None = None,
+    amount: str,
+    pay_deadline: datetime,
 ) -> None:
     if not tournament.mail_configured:
         raise RuntimeError("tournament has no mail account")
@@ -134,8 +135,8 @@ async def send_completion(
         tournament.completion_body or DEFAULT_COMPLETION_BODY,
         name=username,
         event=tournament.name,
-        amount="",
-        deadline=format_deadline(pay_deadline) if pay_deadline else "",
+        amount=amount,
+        deadline=format_deadline(pay_deadline),
     )
     await _send(
         account,
@@ -146,6 +147,28 @@ async def send_completion(
             html=html,
         ),
     )
+
+
+async def try_send_completion(
+    tournament: Tournament,
+    *,
+    to: str,
+    username: str,
+    amount: str,
+    pay_deadline: datetime,
+) -> None:
+    """After the response: the player is registered whether or not this mail leaves."""
+    try:
+        await send_completion(
+            tournament,
+            to=to,
+            username=username,
+            amount=amount,
+            pay_deadline=pay_deadline,
+        )
+    except Exception as exc:
+        # Not the traceback: SMTP errors can quote the recipient's address.
+        logger.warning("completion mail could not be sent: %s", type(exc).__name__)
 
 
 async def send_waitlisted(

@@ -144,7 +144,7 @@ async def start_pending(
             status_code=422, detail="email: Bitte Mailadresse angeben"
         )
 
-    questions = await signup_questions(db, tournament.id)
+    questions = await signup_questions(db, tournament)
     # Checked now, stored as text: confirming replays them without a second check.
     serialized = [
         {"question_id": str(question_id), "text": text}
