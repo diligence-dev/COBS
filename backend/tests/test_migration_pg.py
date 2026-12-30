@@ -181,12 +181,32 @@ def test_mail_migration_from_production_head(monkeypatch):
         "SELECT count(*) FROM users "
         "WHERE email IS NULL AND email_confirmed_at IS NULL"
     ) == [1]
-    assert q("SELECT require_email FROM tournaments") == [False]
+    assert q("SELECT signup_flow_enabled FROM tournaments") == [False]
+    assert q(
+        "SELECT count(*) FROM tournaments WHERE completion_subject IS NULL "
+        "AND completion_body IS NULL"
+    ) == [1]
     assert q("SELECT confirm_expiry_hours FROM tournaments") == [48]
     assert q(
         "SELECT count(*) FROM tournaments WHERE mail_host IS NULL "
         "AND mail_port IS NULL AND mail_username IS NULL "
         "AND mail_password_enc IS NULL"
+    ) == [1]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournaments' "
+        "AND column_name IN ('signup_flow_enabled', 'completion_subject', "
+        "'completion_body')"
+    ) == [3]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND column_name = 'system_key'"
+    ) == [1]
+    assert q(
+        "SELECT count(*) FROM information_schema.table_constraints "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND constraint_name = 'uq_signup_question_system_key'"
     ) == [1]
     assert q("SELECT count(*) FROM tournament_players") == [1]
 
@@ -239,7 +259,9 @@ def test_mail_migration_from_production_head(monkeypatch):
                 tournament.mail_port = 465
                 tournament.mail_username = "username@example.com"
                 tournament.mail_password_enc = "encrypted"
-                tournament.require_email = True
+                tournament.signup_flow_enabled = True
+                tournament.completion_subject = "{event} - Anmeldung vollständig"
+                tournament.completion_body = "Hallo {name}"
                 tournament.confirm_expiry_hours = 24
                 user = await session.scalar(select(User))
                 user.email = "existing@example.com"
@@ -254,7 +276,9 @@ def test_mail_migration_from_production_head(monkeypatch):
                 assert tournament.mail_port == 465
                 assert tournament.mail_username == "username@example.com"
                 assert tournament.mail_password_enc == "encrypted"
-                assert tournament.require_email is True
+                assert tournament.signup_flow_enabled is True
+                assert tournament.completion_subject == "{event} - Anmeldung vollständig"
+                assert tournament.completion_body == "Hallo {name}"
                 assert tournament.confirm_expiry_hours == 24
                 user = await session.scalar(select(User))
                 assert user.email == "existing@example.com"
@@ -263,6 +287,30 @@ def test_mail_migration_from_production_head(monkeypatch):
             await engine.dispose()
 
     asyncio.run(exercise_new_schema())
+
+    command.downgrade(cfg, "c4d5e6f7a8b9")
+    assert q("SELECT require_email FROM tournaments") == [False]
+    assert q("SELECT payment_enabled FROM tournaments") == [False]
+    assert q(
+        "SELECT count(*) FROM tournaments WHERE payment_info_de IS NULL "
+        "AND payment_info_en IS NULL"
+    ) == [1]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournaments' "
+        "AND column_name IN ('signup_flow_enabled', 'completion_subject', "
+        "'completion_body')"
+    ) == [0]
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND column_name = 'system_key'"
+    ) == [0]
+    assert q(
+        "SELECT count(*) FROM information_schema.table_constraints "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND constraint_name = 'uq_signup_question_system_key'"
+    ) == [0]
 
     command.downgrade(cfg, "f4b7d1c9a2e3")
     assert q(
@@ -279,7 +327,8 @@ def test_mail_migration_from_production_head(monkeypatch):
         "WHERE table_schema = 'public' AND table_name = 'tournaments' "
         "AND column_name IN "
         "('require_email', 'confirm_expiry_hours', 'mail_host', "
-        "'mail_port', 'mail_username', 'mail_password_enc')"
+        "'mail_port', 'mail_username', 'mail_password_enc', "
+        "'signup_flow_enabled', 'completion_subject', 'completion_body')"
     ) == [0]
     assert q("SELECT count(*) FROM users") == [1]
     assert q("SELECT count(*) FROM tournaments") == [1]

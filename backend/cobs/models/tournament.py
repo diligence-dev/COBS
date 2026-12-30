@@ -35,19 +35,16 @@ class Tournament(TimestampMixin, Base):
     join_token: Mapped[str] = mapped_column(
         String(32), unique=True, index=True, default=new_join_token
     )
-    require_email: Mapped[bool] = mapped_column(
+    signup_flow_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sa.false()
     )
     confirm_expiry_hours: Mapped[int] = mapped_column(
         Integer, default=48, server_default="48"
     )
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    payment_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false()
-    )
     payment_deadline_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    payment_info_de: Mapped[str | None] = mapped_column(Text, nullable=True)
-    payment_info_en: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completion_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completion_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     mail_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     mail_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     mail_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -148,6 +145,7 @@ class SignupQuestion(Base):
     )
     position: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(20), default="text")
+    system_key: Mapped[str | None] = mapped_column(String(20), nullable=True)
     text_de: Mapped[str] = mapped_column(String(200))
     text_en: Mapped[str] = mapped_column(String(200))
     help_de: Mapped[str] = mapped_column(Text, default="")
@@ -157,6 +155,12 @@ class SignupQuestion(Base):
     options: Mapped[list] = mapped_column(JSON, default=list)
 
     tournament: Mapped["Tournament"] = relationship(back_populates="signup_questions")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tournament_id", "system_key", name="uq_signup_question_system_key"
+        ),
+    )
 
 
 class SignupAnswer(Base):
