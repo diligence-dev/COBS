@@ -72,7 +72,7 @@ class TournamentResponse(BaseModel):
     cube_count: int = 0
     area_id: uuid.UUID
     area_name: str
-    require_email: bool
+    signup_flow_enabled: bool
     confirm_expiry_hours: int
     capacity: int | None
 
@@ -257,6 +257,7 @@ class SignupQuestionInput(BaseModel):
 
 class SignupQuestionResponse(BaseModel):
     id: uuid.UUID
+    system_key: str | None = None
     kind: SignupQuestionKind
     text_de: str
     text_en: str

@@ -30,6 +30,7 @@ from cobs.logic.players import (
     signup_questions,
 )
 from cobs.logic.secrets import encrypt_secret
+from cobs.logic.signup_questions import all_questions, ensure_locked_questions
 from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
@@ -123,7 +124,7 @@ async def list_tournaments(
                 cube_count=cube_count or 0,
                 area_id=t.area_id,
                 area_name=t.area.name,
-                require_email=t.require_email,
+                signup_flow_enabled=t.signup_flow_enabled,
                 confirm_expiry_hours=t.confirm_expiry_hours,
                 capacity=t.capacity,
             )
@@ -180,7 +181,7 @@ async def create_tournament(
         cube_count=len(body.cube_ids),
         area_id=area_id,
         area_name=area_name,
-        require_email=tournament.require_email,
+        signup_flow_enabled=tournament.signup_flow_enabled,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
         capacity=tournament.capacity,
     )
@@ -213,7 +214,7 @@ async def my_tournaments(
             max_rounds=t.max_rounds, is_test=t.is_test, is_casual=t.is_casual, seed=t.seed,
             player_count=player_count or 0, cube_count=cube_count or 0,
             area_id=t.area_id, area_name=t.area.name,
-            require_email=t.require_email, confirm_expiry_hours=t.confirm_expiry_hours,
+            signup_flow_enabled=t.signup_flow_enabled, confirm_expiry_hours=t.confirm_expiry_hours,
             capacity=t.capacity,
         ))
     return responses
@@ -346,7 +347,7 @@ async def get_tournament(
         cube_count=len(cubes),
         area_id=tournament.area_id,
         area_name=tournament.area.name,
-        require_email=tournament.require_email,
+        signup_flow_enabled=tournament.signup_flow_enabled,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
         capacity=tournament.capacity,
         players=players,
@@ -436,7 +437,7 @@ async def update_tournament(
         cube_count=cube_count or 0,
         area_id=tournament.area_id,
         area_name=tournament.area.name,
-        require_email=tournament.require_email,
+        signup_flow_enabled=tournament.signup_flow_enabled,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
         capacity=tournament.capacity,
     )
@@ -631,14 +632,25 @@ async def set_signup_questions(
     and keeps its answers; one without (or with an unknown) id is new. Questions
     left out are deleted together with their answers; if any of them has
     answers, only with ``delete_answered`` set (otherwise 409, nothing changes).
+    Locked questions are never deleted and only their texts/help are editable.
     """
-    if not await db.get(Tournament, tournament_id):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
     existing = {
-        question.id: question for question in await signup_questions(db, tournament_id)
+        question.id: question for question in await all_questions(db, tournament_id)
+    }
+    locked_ids = {
+        question.id
+        for question in existing.values()
+        if question.system_key is not None
     }
     kept = {data.id for data in body.questions}
-    removed = [question_id for question_id in existing if question_id not in kept]
+    removed = [
+        question_id
+        for question_id in existing
+        if question_id not in kept and question_id not in locked_ids
+    ]
     if removed and not body.delete_answered:
         answered = await db.scalar(
             select(SignupAnswer.id).where(SignupAnswer.question_id.in_(removed)).limit(1)
@@ -647,30 +659,43 @@ async def set_signup_questions(
             raise HTTPException(
                 status_code=409, detail="Frage mit Antworten würde gelöscht"
             )
-    questions = []
     for position, data in enumerate(body.questions):
         question = existing.pop(data.id, None)
         if question is None:
             question = SignupQuestion(tournament_id=tournament_id)
             db.add(question)
-        question.position = position
-        question.kind = data.kind
-        question.text_de = data.text_de
-        question.text_en = data.text_en
-        question.help_de = data.help_de
-        question.help_en = data.help_en
-        question.required = data.required
-        question.options = [option.model_dump() for option in data.options]
-        questions.append(question)
-    if existing:
+        if question.system_key is not None:
+            question.text_de = data.text_de
+            question.text_en = data.text_en
+            question.help_de = data.help_de
+            question.help_en = data.help_en
+        else:
+            question.position = position
+            question.kind = data.kind
+            question.text_de = data.text_de
+            question.text_en = data.text_en
+            question.help_de = data.help_de
+            question.help_en = data.help_en
+            question.required = data.required
+            question.options = [option.model_dump() for option in data.options]
+    to_delete = [
+        question for question in existing.values() if question.system_key is None
+    ]
+    if to_delete:
         # Explicit, so it does not depend on the database enforcing ON DELETE CASCADE.
         await db.execute(
-            delete(SignupAnswer).where(SignupAnswer.question_id.in_(existing))
+            delete(SignupAnswer).where(
+                SignupAnswer.question_id.in_(
+                    [question.id for question in to_delete]
+                )
+            )
         )
-        for question in existing.values():
+        for question in to_delete:
             await db.delete(question)
+    if tournament.signup_flow_enabled:
+        await ensure_locked_questions(db, tournament)
     await db.commit()
-    return questions
+    return await all_questions(db, tournament_id)
 
 
 @router.get(
