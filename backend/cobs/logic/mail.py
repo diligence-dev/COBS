@@ -8,11 +8,12 @@ import aiosmtplib
 
 from cobs.config import settings
 from cobs.logic.mail_text import (
-    completion_parts,
-    completion_subject,
+    DEFAULT_COMPLETION_BODY,
+    DEFAULT_COMPLETION_SUBJECT,
     confirmation_parts,
     confirmation_subject,
     format_deadline,
+    render_completion,
     waitlisted_parts,
     waitlisted_subject,
 )
@@ -128,23 +129,19 @@ async def send_completion(
         username=tournament.mail_username or None,
         password=_decrypt_password(tournament.mail_password_enc),
     )
-    url = f"{settings.public_base_url}/tournament/{tournament.id}"
-    if pay_deadline is None:
-        text, html = completion_parts(tournament.name, username, url)
-    else:
-        text, html = completion_parts(
-            tournament.name,
-            username,
-            url,
-            payment_de=tournament.payment_info_de,
-            payment_en=tournament.payment_info_en,
-            deadline=format_deadline(pay_deadline),
-        )
+    subject, text, html = render_completion(
+        tournament.completion_subject or DEFAULT_COMPLETION_SUBJECT,
+        tournament.completion_body or DEFAULT_COMPLETION_BODY,
+        name=username,
+        event=tournament.name,
+        amount="",
+        deadline=format_deadline(pay_deadline) if pay_deadline else "",
+    )
     await _send(
         account,
         Message(
             to=to,
-            subject=completion_subject(tournament.name),
+            subject=subject,
             text=text,
             html=html,
         ),

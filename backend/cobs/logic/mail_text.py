@@ -1,8 +1,11 @@
+import re
 from html import escape
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 _TZ = ZoneInfo("Europe/Berlin")
+_PLACEHOLDER_RE = re.compile(r"\{(name|event|amount|deadline)\}")
+_URL_RE = re.compile(r'https?://[^\s<>"]+')
 
 _BUTTON_STYLE = (
     "display:inline-block;padding:12px 24px;background:#1d4ed8;"
@@ -43,10 +46,6 @@ def format_deadline(expires_at: datetime) -> str:
 
 def confirmation_subject(tournament_name: str, expires_at: datetime) -> str:
     return f"{tournament_name} - bis {format_deadline(expires_at)} bestätigen"
-
-
-def completion_subject(tournament_name: str) -> str:
-    return f"{tournament_name} - Anmeldung vollständig"
 
 
 def waitlisted_subject(tournament_name: str) -> str:
@@ -99,87 +98,41 @@ def confirmation_parts(
     return text, html
 
 
-def completion_parts(
-    tournament_name: str,
-    username: str,
-    url: str,
-    payment_de: str | None = None,
-    payment_en: str | None = None,
-    deadline: str | None = None,
-) -> tuple[str, str]:
-    de_payment = (
-        f"{payment_de}\nBitte zahl bis zum {deadline}.\n"
-        if payment_de is not None and deadline is not None
-        else ""
-    )
-    en_payment = (
-        f"{payment_en}\nPlease pay by {deadline}.\n"
-        if payment_en is not None and deadline is not None
-        else ""
-    )
-    de_payment_html = (
-        f"<p>{payment_de}<br>\nBitte zahl bis zum {deadline}.</p>\n"
-        if payment_de is not None and deadline is not None
-        else ""
-    )
-    en_payment_html = (
-        f"<p>{payment_en}<br>\nPlease pay by {deadline}.</p>\n"
-        if payment_en is not None and deadline is not None
-        else ""
-    )
-    text = (
-        f"Hallo {username},\n"
-        f"deine Anmeldung zum {tournament_name} ist vollständig, "
-        "schön, dass du dabei bist!!\n"
-        f"Turnierseite: {url}\n"
-        "Dort kannst du zu gegebener Zeit (wir schreiben dir eine Mail) voten welche\n"
-        "Cubes du spielen möchtest, und dort wirst du auch beim Event\n"
-        "- Fotos von deinem Draft-Pool hochladen\n"
-        "- seatings, pairings, standings sehen\n"
-        "- Ergebnisse eintragen.\n"
-        f"{de_payment}"
-        "\n"
-        "- - - English - - -\n"
-        "\n"
-        f"Hi {username},\n"
-        f"your signup for {tournament_name} is complete, so cool to have you!!\n"
-        f"tournament page: {url}\n"
-        "There you'll in due time (we'll let you know via mail) be able to vote which\n"
-        "cubes you want to play, and there you will also during the event\n"
-        "- upload draft pool photos\n"
-        "- see seatings, pairings, standings\n"
-        "- enter results.\n"
-        f"{en_payment}"
-    )
-    html = (
-        f'<div style="{_DIV_STYLE}">\n'
-        f"<p>Hallo {escape(username)},<br>\n"
-        f"deine Anmeldung zum {escape(tournament_name)} ist vollständig, "
-        "schön, dass du dabei bist!!</p>\n"
-        f'<p><a href="{escape(url)}" style="{_BUTTON_STYLE}">Turnierseite</a></p>\n'
-        "<p>Dort kannst du zu gegebener Zeit (wir schreiben dir eine Mail) "
-        "voten welche Cubes du spielen möchtest, und dort wirst du auch beim Event</p>\n"
-        "<ul>\n"
-        "<li>Fotos von deinem Draft-Pool hochladen</li>\n"
-        "<li>seatings, pairings, standings sehen</li>\n"
-        "<li>Ergebnisse eintragen.</li>\n"
-        "</ul>\n"
-        f"{de_payment_html}"
-        "<p>- - - English - - -</p>\n"
-        f"<p>Hi {escape(username)},<br>\n"
-        f"your signup for {escape(tournament_name)} is complete, so cool to have you!!</p>\n"
-        f'<p><a href="{escape(url)}" style="{_BUTTON_STYLE}">tournament page</a></p>\n'
-        "<p>There you'll in due time (we'll let you know via mail) be able to vote "
-        "which cubes you want to play, and there you will also during the event</p>\n"
-        "<ul>\n"
-        "<li>upload draft pool photos</li>\n"
-        "<li>see seatings, pairings, standings</li>\n"
-        "<li>enter results.</li>\n"
-        "</ul>\n"
-        f"{en_payment_html}"
-        "</div>"
-    )
-    return text, html
+def _substitute(template: str, values: dict[str, str]) -> str:
+    return _PLACEHOLDER_RE.sub(lambda match: values[match.group(1)], template)
+
+
+def _completion_html(body: str) -> str:
+    parts: list[str] = []
+    pos = 0
+    for match in _URL_RE.finditer(body):
+        parts.append(escape(body[pos:match.start()]))
+        url = match.group(0)
+        link = url.rstrip(".,;:!?")
+        href = escape(link, quote=True)
+        parts.append(
+            f'<a href="{href}" style="color:#1d4ed8;text-decoration:underline">{href}</a>'
+        )
+        parts.append(escape(url[len(link):]))
+        pos = match.end()
+    parts.append(escape(body[pos:]))
+    inner = "".join(parts).replace("\n", "<br>")
+    return f'<div style="{_DIV_STYLE}">{inner}</div>'
+
+
+def render_completion(
+    subject_template: str,
+    body_template: str,
+    *,
+    name: str,
+    event: str,
+    amount: str,
+    deadline: str,
+) -> tuple[str, str, str]:
+    values = {"name": name, "event": event, "amount": amount, "deadline": deadline}
+    subject = _substitute(subject_template, values)
+    text = _substitute(body_template, values)
+    return subject, text, _completion_html(text)
 
 
 def waitlisted_parts(tournament_name: str, username: str) -> tuple[str, str]:

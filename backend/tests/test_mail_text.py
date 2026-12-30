@@ -2,10 +2,12 @@ from datetime import datetime, timezone
 
 from cobs.logic import mail as mail_module
 from cobs.logic.mail_text import (
-    completion_parts,
+    DEFAULT_COMPLETION_BODY,
+    PAYMENT_DETAILS_MARKER,
     confirmation_parts,
     confirmation_subject,
     format_deadline,
+    render_completion,
     waitlisted_parts,
     waitlisted_subject,
 )
@@ -37,39 +39,33 @@ def test_confirmation_body_is_bilingual():
     assert "Sobald du vollständig angemeldet bist bekommst du eine Bestätigungsmail." in text
 
 
-def test_completion_body_lists_what_the_page_offers():
-    text, _ = completion_parts(
-        tournament_name="Cube Open Potsdam 2027", username="Anna",
-        url="http://x/tournament/abc",
-    )
-    assert "deine Anmeldung zum Cube Open Potsdam 2027 ist vollständig" in text
-    assert "Ergebnisse eintragen." in text
-    assert "- upload draft pool photos" in text
-
-
-def test_completion_payment_block_is_bilingual_and_dated():
-    text, html = completion_parts(
-        "Cube Open Potsdam 2027", "Anna", "http://x/tournament/abc",
-        payment_de="Überweise 10€ an den Verein.", payment_en="Transfer 10 EUR to the club.",
+def test_completion_placeholders_and_unknown_left_literal():
+    subject, text, _ = render_completion(
+        "{event} - {name} - {unknown}",
+        "Hallo {name}, {amount} bis {deadline} in {event} {url}",
+        name="Anna", event="Cube Open", amount="20 €",
         deadline="04.01.2027, 18:04",
     )
-    de_block = text.split("- - - English - - -")[0]
-    en_block = text.split("- - - English - - -")[1]
-    assert "Überweise 10€ an den Verein." in de_block
-    assert "Bitte zahl bis zum 04.01.2027, 18:04." in de_block
-    assert "Transfer 10 EUR to the club." in en_block
-    assert "Please pay by 04.01.2027, 18:04." in en_block
-    assert "Bitte zahl bis zum" in html
+    assert subject == "Cube Open - Anna - {unknown}"
+    assert text == "Hallo Anna, 20 € bis 04.01.2027, 18:04 in Cube Open {url}"
 
 
-def test_completion_without_payment_is_unchanged():
-    text, html = completion_parts(
-        tournament_name="Cube Open Potsdam 2027", username="Anna",
-        url="http://x/tournament/abc",
+def test_completion_html_escapes_and_autolinks():
+    _, _, html = render_completion(
+        "Subj", "Hallo {name}\nInfo: https://example.com/a?x=1&y=2<br>",
+        name="<b>Anna</b>", event="E", amount="1", deadline="d",
     )
-    assert "Bitte zahl" not in text and "Please pay" not in text
-    assert "Bitte zahl" not in html and "Please pay" not in html
-    assert "http://x/tournament/abc" in text and "http://x/tournament/abc" in html
+    assert "&lt;b&gt;Anna&lt;/b&gt;" in html
+    assert '<a href="https://example.com/a?x=1&amp;y=2"' in html
+    assert "https://example.com/a?x=1&amp;y=2" in html
+    assert "<br>" in html
+    assert "&lt;br&gt;" in html  # template's literal tag is escaped, never raw HTML
+
+
+def test_default_completion_body_has_two_payment_details_markers():
+    assert DEFAULT_COMPLETION_BODY.count(PAYMENT_DETAILS_MARKER) == 2
+    assert "Hallo {name}," in DEFAULT_COMPLETION_BODY
+    assert "- - - English - - -" in DEFAULT_COMPLETION_BODY
 
 
 def test_waitlisted_subject():

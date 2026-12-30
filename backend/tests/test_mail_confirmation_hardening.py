@@ -10,7 +10,7 @@ from sqlalchemy import select
 from cobs.auth.jwt import hash_password
 from cobs.logic import mail as mail_module
 from cobs.logic.mail import MailAccount, Message
-from cobs.logic.mail_text import completion_parts, confirmation_parts
+from cobs.logic.mail_text import confirmation_parts, render_completion
 from cobs.logic.players import REGISTRATION_CLOSED
 from cobs.models.pending import PendingSignup
 from cobs.models.tournament import SignupAnswer, Tournament, TournamentPlayer, TournamentStatus
@@ -312,7 +312,10 @@ def test_html_part_escapes_names_the_text_part_keeps_them():
     name = "<a href=//evil.example>Zahlung</a>"
     for text, html in (
         confirmation_parts("Cube <Open> & Co", name, "https://cobs.example/confirm/a.b", "29.12.2026, 18:04"),
-        completion_parts("Cube <Open> & Co", name, "https://cobs.example/tournament/1"),
+        render_completion(
+            "{event} - {name}", "Hallo {name} bei {event}",
+            name=name, event="Cube <Open> & Co", amount="1", deadline="d",
+        )[1:],
     ):
         assert "<a href=//evil.example>" not in html
         assert "&lt;a href=//evil.example&gt;Zahlung&lt;/a&gt;" in html
