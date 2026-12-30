@@ -1,32 +1,50 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from cobs.schemas.auth import TokenResponse
 
 
-class MailSettings(BaseModel):
-    address: str | None
-    host: str | None
-    port: int | None
+class SignupSettings(BaseModel):
+    enabled: bool
+    mail_address: str | None
+    mail_host: str | None
+    mail_port: int | None
     password_set: bool
+    confirm_expiry_hours: int
+    capacity: int | None
+    payment_deadline_days: int | None
+    subject: str
+    body: str
 
 
-class MailSettingsUpdate(BaseModel):
-    address: str | None = None
-    host: str | None = None
-    port: int | None = None
+class SignupSettingsUpdate(BaseModel):
+    enabled: bool
+    mail_address: str | None = None
+    mail_host: str | None = None
+    mail_port: int | None = None
     password: str | None = None
+    confirm_expiry_hours: Annotated[int, Field(ge=1, le=720)] | None = None
+    capacity: Annotated[int, Field(ge=1)] | None = None
+    payment_deadline_days: Annotated[int, Field(ge=1)] | None = None
+    subject: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
+    ) = None
+    body: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=10000)]
+        | None
+    ) = None
 
-    @field_validator("address", "host", mode="before")
+    @field_validator("mail_address", "mail_host", mode="before")
     @classmethod
     def _trim_blank_is_none(cls, value):
         if isinstance(value, str):
             return value.strip() or None
         return value
 
-    @field_validator("port", mode="before")
+    @field_validator("mail_port", mode="before")
     @classmethod
     def _validate_port(cls, value):
         if value is None:

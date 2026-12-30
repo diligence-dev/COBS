@@ -127,7 +127,7 @@ async def confirm_signup(
         await broadcast_player_joined(tournament_id, player)
 
     pay_deadline = None
-    if tournament.payment_enabled and tournament.payment_deadline_days is not None:
+    if tournament.signup_flow_enabled and tournament.payment_deadline_days is not None:
         pay_deadline = now + timedelta(days=tournament.payment_deadline_days)
     background.add_task(
         _send_completion, tournament, email, username, pay_deadline

@@ -21,8 +21,8 @@ from cobs.logic.players import (
     name_taken_in_tournament,
     new_guest,
     registration_open,
-    signup_questions,
 )
+from cobs.logic.signup_questions import visible_questions
 from cobs.models.tournament import Tournament, TournamentPlayer, TournamentStatus
 from cobs.models.user import User
 from cobs.routes.auth import find_user_by_login_name, username_taken
@@ -92,14 +92,14 @@ async def join_link_info(token: str, db: AsyncSession = Depends(get_db)):
         is_casual=tournament.is_casual,
         registration_open=await registration_open(db, tournament),
         guests=guests,
-        signup_questions=await signup_questions(db, tournament.id),
-        email_required=tournament.require_email,
+        signup_questions=await visible_questions(db, tournament),
+        email_required=tournament.signup_flow_enabled,
     )
 
 
 async def _check_guest(db: AsyncSession, tournament: Tournament, username: str) -> None:
     """What a guest join checks before it creates the guest."""
-    if tournament.require_email:
+    if tournament.signup_flow_enabled:
         # A guest has no mail address to confirm.
         raise HTTPException(
             status_code=400, detail="Gäste können bei diesem Event nicht teilnehmen"

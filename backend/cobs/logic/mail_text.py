@@ -10,6 +10,32 @@ _BUTTON_STYLE = (
 )
 _DIV_STYLE = "font-family:sans-serif;font-size:14px;color:#1a1a1a;"
 
+DEFAULT_COMPLETION_SUBJECT = "{event} - Anmeldung vollständig"
+PAYMENT_DETAILS_MARKER = "{payment_details}"
+DEFAULT_COMPLETION_BODY = """Hallo {name},
+du bist für's {event} registriert, schön, dass du dabei bist!!
+Bitte leiste deinen finanziellen Beitrag ({amount}) am besten jetzt gleich, damit du es nicht vergessen kannst, aber spätestens bis {deadline} an:
+
+{payment_details}
+
+Sobald du deine Cube-Präferenzen angeben kannst schicken wir dir eine weitere Mail.
+
+Viele Grüße vom
+Orga Team
+
+- - - English - - -
+
+Hello {name},
+You are signed up for the {event}, so cool to have you!!
+Please pay your contribution ({amount}) ideally right now, so you cannot forget, but not later than {deadline} to:
+
+{payment_details}
+
+As soon as you can submit your cube preferences we'll send you another mail.
+
+Best,
+orga team"""
+
 
 def format_deadline(expires_at: datetime) -> str:
     return expires_at.astimezone(_TZ).strftime("%d.%m.%Y, %H:%M")

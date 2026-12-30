@@ -76,7 +76,7 @@ async def needs_confirmation(
     """
     if user is not None and await find_player(db, tournament.id, user.id) is not None:
         return False
-    if not tournament.require_email:
+    if not tournament.signup_flow_enabled:
         return False
     if not confirmed_with(user, email):
         return True

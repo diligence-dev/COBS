@@ -4,6 +4,11 @@ import uuid
 
 from httpx import AsyncClient
 
+from cobs.logic.mail_text import (
+    DEFAULT_COMPLETION_BODY,
+    DEFAULT_COMPLETION_SUBJECT,
+    PAYMENT_DETAILS_MARKER,
+)
 from cobs.logic.secrets import encrypt_secret
 from cobs.models.tournament import Tournament
 from tests.conftest import PW, TestSession
@@ -16,12 +21,13 @@ async def make_mail_tournament(
     *,
     hours: int = 48,
     capacity: int | None = None,
-    payment: bool = False,
+    enabled: bool = True,
 ) -> tuple[str, str]:
-    """Create an event with mail settings, require_email on, two questions.
+    """Create an event with signup settings and two regular questions.
 
-    capacity sets Tournament.capacity; payment also stores payment settings
-    (deadline_days=7, fixed DE/EN texts) through the payment-settings PUT.
+    enabled=True enables the full signup flow through PUT /signup-settings with
+    a valid template ("Bank: Test", payment_deadline_days=7, mail account).
+    enabled=False leaves the flag off for legacy joins.
     Returns (tournament_id, join_token).
     """
     cube_resp = await client.post(
@@ -49,26 +55,37 @@ async def make_mail_tournament(
     )
     assert q_resp.status_code == 200, q_resp.text
 
-    async with TestSession() as session:
-        tournament = await session.get(Tournament, uuid.UUID(tournament_id))
-        tournament.require_email = True
-        tournament.mail_host = "smtp.example.com"
-        tournament.mail_port = 465
-        tournament.mail_username = "username@example.com"
-        tournament.mail_password_enc = encrypt_secret("app-pw")
-        tournament.confirm_expiry_hours = hours
-        tournament.capacity = capacity
-        await session.commit()
-
-    if payment:
-        pay_resp = await client.put(
-            f"/tournaments/{tournament_id}/payment-settings",
-            json={"enabled": True, "deadline_days": 7,
-                  "info_de": "Überweise 10€ an den Verein.",
-                  "info_en": "Transfer 10 EUR to the club."},
+    if enabled:
+        settings_resp = await client.put(
+            f"/tournaments/{tournament_id}/signup-settings",
+            json={
+                "enabled": True,
+                "mail_address": "username@example.com",
+                "mail_host": "smtp.example.com",
+                "mail_port": 465,
+                "password": "app-pw",
+                "confirm_expiry_hours": hours,
+                "capacity": capacity,
+                "payment_deadline_days": 7,
+                "subject": DEFAULT_COMPLETION_SUBJECT,
+                "body": DEFAULT_COMPLETION_BODY.replace(
+                    PAYMENT_DETAILS_MARKER, "Bank: Test"
+                ),
+            },
             headers=ah,
         )
-        assert pay_resp.status_code == 200, pay_resp.text
+        assert settings_resp.status_code == 200, settings_resp.text
+    else:
+        async with TestSession() as session:
+            tournament = await session.get(Tournament, uuid.UUID(tournament_id))
+            tournament.signup_flow_enabled = False
+            tournament.mail_host = "smtp.example.com"
+            tournament.mail_port = 465
+            tournament.mail_username = "username@example.com"
+            tournament.mail_password_enc = encrypt_secret("app-pw")
+            tournament.confirm_expiry_hours = hours
+            tournament.capacity = capacity
+            await session.commit()
 
     link_resp = await client.get(f"/tournaments/{tournament_id}/join-link", headers=ah)
     assert link_resp.status_code == 200, link_resp.text
@@ -78,8 +95,8 @@ async def make_mail_tournament(
 def fake_mail(monkeypatch) -> dict[str, list]:
     """Replace send_confirmation, send_completion and send_waitlisted.
 
-    Returns {"confirmations": [{"to", "username", "token"}],
-    "completions": [{"to", "username", "pay_deadline"}],
+    Returns {"confirmations": [{"to", "username", "token", "expires_at"}],
+    "completions": [{"to", "username", "amount", "pay_deadline"}],
     "waitlisted": [{"to", "username"}]}
     """
     from cobs.logic import mail as mail_module
@@ -91,9 +108,14 @@ def fake_mail(monkeypatch) -> dict[str, list]:
             {"to": to, "username": username, "token": token, "expires_at": expires_at}
         )
 
-    async def send_completion(tournament, *, to, username, pay_deadline=None):
+    async def send_completion(tournament, *, to, username, amount, pay_deadline):
         calls["completions"].append(
-            {"to": to, "username": username, "pay_deadline": pay_deadline}
+            {
+                "to": to,
+                "username": username,
+                "amount": amount,
+                "pay_deadline": pay_deadline,
+            }
         )
 
     async def send_waitlisted(tournament, *, to, username):

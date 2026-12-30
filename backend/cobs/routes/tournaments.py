@@ -22,15 +22,23 @@ from cobs.auth.jwt import create_access_token, hash_password, verify_password
 from cobs.database import get_db
 from cobs.logic import waitlist
 from cobs.logic.areas import resolve_area_for_create
+from cobs.logic.mail_text import (
+    DEFAULT_COMPLETION_BODY,
+    DEFAULT_COMPLETION_SUBJECT,
+    PAYMENT_DETAILS_MARKER,
+)
 from cobs.logic.pending import needs_confirmation, start_pending
 from cobs.logic.players import (
     add_player_to_tournament,
     broadcast_player_joined,
     check_join,
-    signup_questions,
 )
 from cobs.logic.secrets import encrypt_secret
-from cobs.logic.signup_questions import all_questions, ensure_locked_questions
+from cobs.logic.signup_questions import (
+    all_questions,
+    ensure_locked_questions,
+    visible_questions,
+)
 from cobs.models.area import Area
 from cobs.models.base import new_join_token
 from cobs.models.cube import Cube, TournamentCube
@@ -50,10 +58,10 @@ from cobs.routes.auth import find_user_by_login_name, validate_new_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
 from cobs.schemas.signup import (
-    MailSettings,
-    MailSettingsUpdate,
     PendingSignupInfo,
     PendingSignupResponse,
+    SignupSettings,
+    SignupSettingsUpdate,
 )
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
@@ -62,8 +70,6 @@ from cobs.schemas.tournament import (
     JoinQuestions,
     JoinTournamentRequest,
     PaidUpdate,
-    PaymentSettings,
-    PaymentSettingsUpdate,
     PaymentStatusEntry,
     PlayerSignupAnswers,
     SignupAnswerResponse,
@@ -229,8 +235,8 @@ async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     if tournament is None:
         raise HTTPException(status_code=404, detail="Invalid join code")
     return JoinQuestions(
-        questions=await signup_questions(db, tournament.id),
-        email_required=tournament.require_email,
+        questions=await visible_questions(db, tournament),
+        email_required=tournament.signup_flow_enabled,
     )
 
 
@@ -378,24 +384,6 @@ async def update_tournament(
 
     if tournament.is_casual and body.status == TournamentStatus.VOTING:
         raise HTTPException(status_code=400, detail="Casual-Turnier hat kein Voting")
-
-    required_mail = (
-        body.require_email
-        if "require_email" in body.model_fields_set
-        else tournament.require_email
-    )
-    if required_mail and not tournament.mail_configured:
-        raise HTTPException(
-            status_code=422, detail="require_email: erst Mailkonto einrichten"
-        )
-    if (
-        "capacity" in body.model_fields_set
-        and body.capacity is not None
-        and not required_mail
-    ):
-        raise HTTPException(
-            status_code=422, detail="capacity: braucht aktivierte Mailbestätigung"
-        )
 
     if body.max_rounds is not None:
         draft_count = await db.scalar(
@@ -892,39 +880,40 @@ async def delete_pending_signup(
     return Response(status_code=204)
 
 
-def _mail_settings_response(tournament: Tournament) -> MailSettings:
-    return MailSettings(
-        address=tournament.mail_username,
-        host=tournament.mail_host,
-        port=tournament.mail_port,
+def _signup_settings_response(tournament: Tournament) -> SignupSettings:
+    return SignupSettings(
+        enabled=tournament.signup_flow_enabled,
+        mail_address=tournament.mail_username,
+        mail_host=tournament.mail_host,
+        mail_port=tournament.mail_port,
         password_set=tournament.mail_password_enc is not None,
+        confirm_expiry_hours=tournament.confirm_expiry_hours,
+        capacity=tournament.capacity,
+        payment_deadline_days=tournament.payment_deadline_days,
+        subject=(
+            tournament.completion_subject
+            if tournament.completion_subject is not None
+            else DEFAULT_COMPLETION_SUBJECT
+        ),
+        body=(
+            tournament.completion_body
+            if tournament.completion_body is not None
+            else DEFAULT_COMPLETION_BODY
+        ),
     )
 
 
-@router.get("/{tournament_id}/mail-settings", response_model=MailSettings)
-async def get_mail_settings(
-    tournament_id: uuid.UUID,
-    user: User = Depends(require_tournament_manager),
-    db: AsyncSession = Depends(get_db),
-):
-    tournament = await db.get(Tournament, tournament_id)
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Tournament not found")
-    return _mail_settings_response(tournament)
-
-
-@router.put("/{tournament_id}/mail-settings", response_model=MailSettings)
-async def update_mail_settings(
-    tournament_id: uuid.UUID,
-    body: MailSettingsUpdate,
-    user: User = Depends(require_tournament_manager),
-    db: AsyncSession = Depends(get_db),
-):
-    tournament = await db.get(Tournament, tournament_id)
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Tournament not found")
-    address, host, port = body.address, body.host, body.port
-    password = body.password or None
+def _apply_mail_account(
+    tournament: Tournament,
+    *,
+    address: str | None,
+    host: str | None,
+    port: int | None,
+    password: str | None,
+) -> tuple[str | None, int | None, str | None, str | None]:
+    """Validate the submitted mail account and return the candidate
+    (host, port, username, password_enc) without changing the tournament."""
+    password = password or None
     has_account_fields = address is not None or host is not None or port is not None
     if not has_account_fields:
         if password is not None:
@@ -932,92 +921,134 @@ async def update_mail_settings(
                 status_code=422,
                 detail="Passwort: Ohne Mailadresse, Host und Port kann kein Passwort gespeichert werden",
             )
-        if tournament.require_email:
-            raise HTTPException(
-                status_code=422,
-                detail="require_email: Mailkonto kann nicht gelöscht werden, solange E-Mail-Bestätigung aktiv ist",
-            )
-        tournament.mail_host = None
-        tournament.mail_port = None
-        tournament.mail_username = None
-        tournament.mail_password_enc = None
-    else:
-        if address is None:
-            raise HTTPException(status_code=422, detail="address: Bitte Mailadresse angeben")
-        if host is None:
-            raise HTTPException(status_code=422, detail="host: Bitte Host angeben")
-        if port is None:
-            raise HTTPException(status_code=422, detail="port: Bitte Port angeben")
-        parts = address.split("@")
-        if len(parts) != 2 or not parts[0] or not parts[1]:
-            raise HTTPException(status_code=422, detail="address: Ungültige Mailadresse")
-        if "://" in host or "/" in host or any(char.isspace() for char in host):
-            raise HTTPException(status_code=422, detail="host: Ungültiger Host")
-        if password is None and tournament.mail_password_enc is None:
-            raise HTTPException(status_code=422, detail="password: Passwort erforderlich")
-        moved = (host, port, address) != (
-            tournament.mail_host, tournament.mail_port, tournament.mail_username
-        )
-        if password is None and moved:
-            # The stored password belongs to the stored account: it is never
-            # sent to another server or used for another address.
-            raise HTTPException(
-                status_code=422,
-                detail="password: Bitte das Passwort neu eingeben, wenn sich Adresse, Host oder Port ändern",
-            )
-        tournament.mail_host = host
-        tournament.mail_port = port
-        tournament.mail_username = address
-        if password is not None:
-            tournament.mail_password_enc = encrypt_secret(password)
-    await db.commit()
-    return _mail_settings_response(tournament)
-
-
-def _payment_settings_response(tournament: Tournament) -> PaymentSettings:
-    return PaymentSettings(
-        enabled=tournament.payment_enabled,
-        deadline_days=tournament.payment_deadline_days,
-        info_de=tournament.payment_info_de,
-        info_en=tournament.payment_info_en,
+        return None, None, None, None
+    if address is None:
+        raise HTTPException(status_code=422, detail="address: Bitte Mailadresse angeben")
+    if host is None:
+        raise HTTPException(status_code=422, detail="host: Bitte Host angeben")
+    if port is None:
+        raise HTTPException(status_code=422, detail="port: Bitte Port angeben")
+    parts = address.split("@")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise HTTPException(status_code=422, detail="address: Ungültige Mailadresse")
+    if "://" in host or "/" in host or any(char.isspace() for char in host):
+        raise HTTPException(status_code=422, detail="host: Ungültiger Host")
+    if password is None and tournament.mail_password_enc is None:
+        raise HTTPException(status_code=422, detail="password: Passwort erforderlich")
+    moved = (host, port, address) != (
+        tournament.mail_host, tournament.mail_port, tournament.mail_username
     )
-
-
-@router.get("/{tournament_id}/payment-settings", response_model=PaymentSettings)
-async def get_payment_settings(
-    tournament_id: uuid.UUID,
-    user: User = Depends(require_tournament_manager),
-    db: AsyncSession = Depends(get_db),
-):
-    tournament = await db.get(Tournament, tournament_id)
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Tournament not found")
-    return _payment_settings_response(tournament)
-
-
-@router.put("/{tournament_id}/payment-settings", response_model=PaymentSettings)
-async def update_payment_settings(
-    tournament_id: uuid.UUID,
-    body: PaymentSettingsUpdate,
-    user: User = Depends(require_tournament_manager),
-    db: AsyncSession = Depends(get_db),
-):
-    tournament = await db.get(Tournament, tournament_id)
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Tournament not found")
-    if body.enabled and (
-        body.deadline_days is None or body.info_de is None or body.info_en is None
-    ):
+    if password is None and moved:
+        # The stored password belongs to the stored account: it is never
+        # sent to another server or used for another address.
         raise HTTPException(
             status_code=422,
-            detail="payment_enabled: erst Zahlungsfrist und beide Texte setzen",
+            detail="password: Bitte das Passwort neu eingeben, wenn sich Adresse, Host oder Port ändern",
         )
-    tournament.payment_enabled = body.enabled
-    tournament.payment_deadline_days = body.deadline_days
-    tournament.payment_info_de = body.info_de
-    tournament.payment_info_en = body.info_en
+    password_enc = (
+        encrypt_secret(password)
+        if password is not None
+        else tournament.mail_password_enc
+    )
+    return host, port, address, password_enc
+
+
+@router.get("/{tournament_id}/signup-settings", response_model=SignupSettings)
+async def get_signup_settings(
+    tournament_id: uuid.UUID,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    return _signup_settings_response(tournament)
+
+
+@router.put("/{tournament_id}/signup-settings", response_model=SignupSettings)
+async def update_signup_settings(
+    tournament_id: uuid.UUID,
+    body: SignupSettingsUpdate,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    if not body.enabled:
+        tournament.signup_flow_enabled = False
+        await db.commit()
+        return _signup_settings_response(tournament)
+
+    mail_host, mail_port, mail_username, mail_password_enc = _apply_mail_account(
+        tournament,
+        address=body.mail_address,
+        host=body.mail_host,
+        port=body.mail_port,
+        password=body.password,
+    )
+    if mail_host is None or mail_port is None or mail_username is None:
+        raise HTTPException(
+            status_code=422, detail="signup_flow_enabled: erst Mailkonto einrichten"
+        )
+    expiry = (
+        body.confirm_expiry_hours
+        if body.confirm_expiry_hours is not None
+        else tournament.confirm_expiry_hours
+    )
+    deadline = (
+        body.payment_deadline_days
+        if "payment_deadline_days" in body.model_fields_set
+        else tournament.payment_deadline_days
+    )
+    if deadline is None:
+        raise HTTPException(
+            status_code=422, detail="signup_flow_enabled: erst Zahlungsfrist setzen"
+        )
+    capacity = (
+        body.capacity if "capacity" in body.model_fields_set else tournament.capacity
+    )
+    subject = (
+        body.subject
+        if body.subject is not None
+        else (
+            tournament.completion_subject
+            if tournament.completion_subject is not None
+            else DEFAULT_COMPLETION_SUBJECT
+        )
+    )
+    body_text = (
+        body.body
+        if body.body is not None
+        else (
+            tournament.completion_body
+            if tournament.completion_body is not None
+            else DEFAULT_COMPLETION_BODY
+        )
+    )
+    if not subject or not body_text:
+        raise HTTPException(
+            status_code=422, detail="signup_flow_enabled: erst Bestätigungsmail setzen"
+        )
+    if PAYMENT_DETAILS_MARKER in subject or PAYMENT_DETAILS_MARKER in body_text:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{PAYMENT_DETAILS_MARKER}: durch echte Zahlungsdaten ersetzen",
+        )
+
+    tournament.signup_flow_enabled = True
+    tournament.mail_host = mail_host
+    tournament.mail_port = mail_port
+    tournament.mail_username = mail_username
+    tournament.mail_password_enc = mail_password_enc
+    tournament.confirm_expiry_hours = expiry
+    tournament.capacity = capacity
+    tournament.payment_deadline_days = deadline
+    tournament.completion_subject = subject
+    tournament.completion_body = body_text
+    await ensure_locked_questions(db, tournament)
     await db.commit()
-    return _payment_settings_response(tournament)
+    return _signup_settings_response(tournament)
 
 
 @router.get("/{tournament_id}/payment-status", response_model=list[PaymentStatusEntry])
@@ -1044,7 +1075,7 @@ async def get_payment_status(
     entries = []
     for tp, player_user in result.all():
         overdue = (
-            tournament.payment_enabled
+            tournament.signup_flow_enabled
             and not tp.paid
             and not tp.dropped
             and tp.confirmed_at is not None

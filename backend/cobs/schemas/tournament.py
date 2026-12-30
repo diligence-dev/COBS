@@ -43,13 +43,8 @@ class TournamentUpdate(BaseModel):
     max_rounds: MaxRounds | None = None
     # Moving a tournament to another area: sysadmins only.
     area_id: uuid.UUID | None = None
-    require_email: bool | None = None
-    confirm_expiry_hours: Annotated[int, Field(ge=1, le=720)] | None = None
-    capacity: Annotated[int, Field(ge=1)] | None = None
 
-    @field_validator(
-        "name", "status", "max_rounds", "area_id", "require_email", "confirm_expiry_hours"
-    )
+    @field_validator("name", "status", "max_rounds", "area_id")
     @classmethod
     def _not_null(cls, value):
         # Omitting a field leaves it unchanged; an explicit null would write NULL
@@ -85,25 +80,6 @@ class WaitlistEntry(BaseModel):
     email: str
     position: int
     created_at: datetime
-
-
-class PaymentSettings(BaseModel):
-    enabled: bool
-    deadline_days: int | None
-    info_de: str | None
-    info_en: str | None
-
-
-class PaymentSettingsUpdate(BaseModel):
-    enabled: bool
-    deadline_days: Annotated[int, Field(ge=1)] | None
-    info_de: str | None
-    info_en: str | None
-
-    @field_validator("info_de", "info_en", mode="before")
-    @classmethod
-    def _blank_info_is_none(cls, value):
-        return blank_to_none(value)
 
 
 class PaymentStatusEntry(BaseModel):
