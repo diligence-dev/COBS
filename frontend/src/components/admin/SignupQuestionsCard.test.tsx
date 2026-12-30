@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiFetch } from "../../api/client";
-import type { TournamentDetail } from "../../api/types";
+import type { SignupQuestion, TournamentDetail } from "../../api/types";
 import de from "../../i18n/de.json";
 import { renderWithProviders } from "../../test/render";
 import { notifyError } from "../../utils/notify";
@@ -32,6 +32,43 @@ const tournament = {
   id: "t1",
   signup_questions: [question],
 } as unknown as TournamentDetail;
+
+const lockedEmailQuestion: SignupQuestion = {
+  id: "q-email",
+  system_key: "email",
+  kind: "email",
+  text_de: "Mailadresse",
+  text_en: "Mail address",
+  help_de: "Darüber erreicht dich die Turnierleitung.",
+  help_en: "The organizers reach you.",
+  required: true,
+  options: [],
+};
+
+const lockedAmountQuestion: SignupQuestion = {
+  id: "q-amount",
+  system_key: "amount",
+  kind: "text",
+  text_de: "Beitrag",
+  text_en: "Contribution",
+  help_de: "",
+  help_en: "",
+  required: true,
+  options: [],
+};
+
+const regularQuestion: SignupQuestion = { ...question, system_key: null };
+
+const lockedTournament = {
+  id: "t1",
+  signup_questions: [lockedEmailQuestion, lockedAmountQuestion, regularQuestion],
+} as unknown as TournamentDetail;
+
+const sentQuestions = (call = 0): SignupQuestion[] => {
+  const body = mockFetch.mock.calls[call][1]?.body;
+  if (typeof body !== "string") throw new Error("expected request body");
+  return (JSON.parse(body) as { questions: SignupQuestion[] }).questions;
+};
 
 beforeEach(() => {
   mockFetch.mockReset();
@@ -246,5 +283,59 @@ describe("SignupQuestionsCard", () => {
     renderWithProviders(<SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />);
 
     expect(screen.getByText(de.adminTournament.signupQuestionsDeleteHint)).toBeInTheDocument();
+  });
+
+  it("renders locked questions at the top without delete, required or kind controls", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SignupQuestionsCard tournament={lockedTournament} onRefetch={onRefetch} />);
+
+    expect(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe).map((el) => (el as HTMLInputElement).value))
+      .toEqual(["Mailadresse", "Beitrag", "Womit spielst du?"]);
+    expect(screen.getAllByText(de.adminTournament.signupQuestionLocked)).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: de.common.delete })).toHaveLength(1);
+    expect(screen.getAllByRole("switch", { name: de.adminTournament.signupQuestionRequired })).toHaveLength(1);
+    expect(screen.getAllByRole("textbox", { name: de.adminTournament.signupQuestionKind })).toHaveLength(1);
+
+    const emailText = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[0];
+    await user.clear(emailText);
+    await user.type(emailText, "E-Mail-Adresse");
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect(mockFetch.mock.calls[0][0]).toBe("/tournaments/t1/signup-questions");
+    expect(sentQuestions()).toEqual([
+      { ...lockedEmailQuestion, text_de: "E-Mail-Adresse" },
+      lockedAmountQuestion,
+      regularQuestion,
+    ]);
+  });
+
+  it("sends locked rows and preserves them after saving", async () => {
+    const user = userEvent.setup();
+    mockFetch.mockImplementation(async (_path, init) => {
+      const body = init?.body;
+      if (typeof body !== "string") throw new Error("expected request body");
+      const { questions } = JSON.parse(body) as { questions: SignupQuestion[] };
+      return questions.map((question) =>
+        question.id === "q-amount" ? { ...question, help_de: "Vom Server" } : question
+      ) as never;
+    });
+    renderWithProviders(<SignupQuestionsCard tournament={lockedTournament} onRefetch={onRefetch} />);
+
+    const amountHelp = screen.getAllByLabelText(de.adminTournament.signupQuestionHelpDe)[1];
+    await user.type(amountHelp, "Zahlbar in Bar.");
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect(sentQuestions().map((q) => q.id)).toEqual(["q-email", "q-amount", "q1"]);
+    expect(sentQuestions()[1].help_de).toBe("Zahlbar in Bar.");
+
+    await waitFor(() =>
+      expect(screen.getAllByLabelText(de.adminTournament.signupQuestionHelpDe)[1]).toHaveValue("Vom Server")
+    );
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(sentQuestions(1).map((q) => q.id)).toEqual(["q-email", "q-amount", "q1"]);
+    expect(sentQuestions(1)[1].help_de).toBe("Vom Server");
   });
 });

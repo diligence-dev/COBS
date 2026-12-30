@@ -32,6 +32,18 @@ const newQuestion = (): QuestionDraft => ({
   options: [],
 });
 
+const isLocked = (question: QuestionDraft): boolean => question.system_key != null;
+
+/** Locked rows first (email, then amount), regular questions keep their order. */
+const lockRank = (question: QuestionDraft): number => {
+  if (question.system_key === "email") return 0;
+  if (question.system_key === "amount") return 1;
+  return 2;
+};
+
+const sortQuestions = (questions: QuestionDraft[]): QuestionDraft[] =>
+  [...questions].sort((a, b) => lockRank(a) - lockRank(b));
+
 /** The questions every new player sees; saving keeps known questions by id and drops the rest. */
 export function SignupQuestionsCard({
   tournament,
@@ -43,7 +55,7 @@ export function SignupQuestionsCard({
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [questions, setQuestions] = useState<QuestionDraft[]>(
-    tournament.signup_questions
+    () => sortQuestions(tournament.signup_questions)
   );
   // The ids the server has; one missing from the draft would be deleted with its answers.
   const [savedIds, setSavedIds] = useState<string[]>(
@@ -107,32 +119,41 @@ export function SignupQuestionsCard({
         <Text size="sm" c="dimmed">{t("adminTournament.signupQuestionsDeleteHint")}</Text>
         {questions.map((question, index) => {
           const problem = showProblems ? questionProblem(question) : null;
+          const locked = isLocked(question);
           return (
             <Card key={index} withBorder padding="sm">
               <Stack gap="sm">
                 <Group justify="space-between">
                   <Group gap="md">
                     <Text fw={500}>{t("adminTournament.signupQuestion", { number: index + 1 })}</Text>
-                    <Switch
-                      size="sm"
-                      label={t("adminTournament.signupQuestionRequired")}
-                      checked={question.required}
-                      onChange={(e) => update(index, { required: e.currentTarget.checked })}
-                    />
+                    {locked ? (
+                      <Text size="sm" c="dimmed">{t("adminTournament.signupQuestionLocked")}</Text>
+                    ) : (
+                      <Switch
+                        size="sm"
+                        label={t("adminTournament.signupQuestionRequired")}
+                        checked={question.required}
+                        onChange={(e) => update(index, { required: e.currentTarget.checked })}
+                      />
+                    )}
                   </Group>
-                  <ActionIcon color="red" variant="subtle" aria-label={t("common.delete")}
-                    onClick={() => setQuestions(questions.filter((_, i) => i !== index))}>
-                    <IconTrash size={16} />
-                  </ActionIcon>
+                  {!locked && (
+                    <ActionIcon color="red" variant="subtle" aria-label={t("common.delete")}
+                      onClick={() => setQuestions(questions.filter((_, i) => i !== index))}>
+                      <IconTrash size={16} />
+                    </ActionIcon>
+                  )}
                 </Group>
-                <Select
-                  label={t("adminTournament.signupQuestionKind")}
-                  data={KINDS.map((kind) => ({ value: kind, label: t(KIND_LABELS[kind]) }))}
-                  value={question.kind}
-                  onChange={(kind) => kind && update(index, { kind: kind as SignupQuestionKind })}
-                  allowDeselect={false}
-                  w={220}
-                />
+                {!locked && (
+                  <Select
+                    label={t("adminTournament.signupQuestionKind")}
+                    data={KINDS.map((kind) => ({ value: kind, label: t(KIND_LABELS[kind]) }))}
+                    value={question.kind}
+                    onChange={(kind) => kind && update(index, { kind: kind as SignupQuestionKind })}
+                    allowDeselect={false}
+                    w={220}
+                  />
+                )}
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                   <Textarea
                     label={t("adminTournament.signupQuestionTextDe")}
@@ -167,7 +188,7 @@ export function SignupQuestionsCard({
                     onChange={(e) => update(index, { help_en: e.currentTarget.value })}
                   />
                 </SimpleGrid>
-                {question.kind === "checkboxes" && (
+                {!locked && question.kind === "checkboxes" && (
                   <Stack gap="xs">
                     <Text size="sm" fw={500}>{t("adminTournament.signupQuestionOptions")}</Text>
                     {question.options.map((option, optionIndex) => (

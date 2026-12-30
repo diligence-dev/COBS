@@ -11,7 +11,7 @@ import type { TournamentDetail } from "../../api/types";
 export function SignupAnswersTable({ tournament }: { tournament: TournamentDetail }) {
   const { t, i18n } = useTranslation();
   const { data, error } = useSignupAnswers(tournament);
-  const questions = tournament.signup_questions;
+  const questions = tournament.signup_questions.filter((question) => question.system_key !== "email");
   const headers = questions.map((question) =>
     pick(question.text_de, question.text_en, i18n.language)
   );

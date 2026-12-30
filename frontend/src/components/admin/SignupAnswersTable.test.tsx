@@ -35,6 +35,35 @@ const tournament = {
   signup_questions: [question("q1", "Womit spielst du?", "What do you play?"), question("q2", "Leihdeck?", "Loan deck?")],
 } as unknown as TournamentDetail;
 
+const emailQuestion: SignupQuestion = {
+  ...question("q-email", "Mailadresse", "Mail address"),
+  kind: "email",
+  system_key: "email",
+};
+
+const amountQuestion: SignupQuestion = {
+  ...question("q-amount", "Beitrag", "Contribution"),
+  system_key: "amount",
+};
+
+const lockedTournament = {
+  id: "t1",
+  signup_flow_enabled: false,
+  players: [{ id: "tp1", username: "max" }],
+  signup_questions: [emailQuestion, amountQuestion, question("q1", "Womit spielst du?", "What do you play?")],
+} as unknown as TournamentDetail;
+
+const lockedAnswers: PlayerSignupAnswers[] = [
+  {
+    tournament_player_id: "tp1",
+    username: "max",
+    answers: [
+      { question_id: "q-amount", question_de: "Beitrag", question_en: "Contribution", text: "15 €" },
+      { question_id: "q1", question_de: "Womit spielst du?", question_en: "What do you play?", text: "Burn" },
+    ],
+  },
+];
+
 const answers: PlayerSignupAnswers[] = [
   {
     tournament_player_id: "tp1",
@@ -96,6 +125,43 @@ describe("SignupAnswersTable", () => {
     click.mockRestore();
     delete (URL as { createObjectURL?: unknown }).createObjectURL;
     delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+
+  it("skips the locked email column in the answers table and CSV", async () => {
+    mockFetch.mockResolvedValue(lockedAnswers as never);
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:csv");
+    Object.defineProperty(URL, "createObjectURL", { value: createObjectURL, configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    renderWithProviders(<SignupAnswersTable tournament={lockedTournament} />);
+
+    const table = await screen.findByRole("table");
+    expect(within(table).queryByRole("columnheader", { name: "Mailadresse" })).toBeNull();
+    expect(within(table).getByRole("columnheader", { name: "Beitrag" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Womit spielst du?" })).toBeInTheDocument();
+
+    await screen.findByText("15 €");
+    const max = within(table).getByRole("row", { name: /^max/ });
+    const cells = within(max).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("15 €");
+    expect(cells[2]).toHaveTextContent("Burn");
+
+    await user.click(screen.getByRole("button", { name: de.adminTournament.exportCsv }));
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(await blob.text()).toBe("username;Beitrag;Womit spielst du?\r\nmax;15 €;Burn\r\n");
+
+    click.mockRestore();
+    delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+
+  it("does not load answers when the only question is the locked email", () => {
+    const emailOnly = { ...lockedTournament, signup_questions: [emailQuestion] } as unknown as TournamentDetail;
+    renderWithProviders(<SignupAnswersTable tournament={emailOnly} />);
+
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   describe("when a player joins", () => {
