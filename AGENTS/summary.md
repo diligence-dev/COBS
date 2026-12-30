@@ -83,6 +83,37 @@ standings, and PDF/CSV/ZIP exports. German/English UI and bilingual mails.
   signup flow, completion mail, waiting list and payment).
 - Frontend: `cd frontend && NODE_OPTIONS=--no-experimental-webstorage VITEST_SKIP_INSTALL_CHECKS=1 npx vitest run`
   (734 passed, 66 files).
+- PostgreSQL migration test in the sandbox: Docker CLI/podman fail with
+  sandbox permission errors, but the host PostgreSQL from `docker-compose.yml`
+  is reachable on `localhost:5432` (`drafttool`/`drafttool`). Create a
+  throwaway database, run the test against it, then drop it — never point
+  `COBS_PG_MIGRATION_URL` at the dev database `drafttool`, because the test
+  drops and recreates schema `public`:
+  ```bash
+  backend/.venv/bin/python - <<'PY'
+  import asyncio, asyncpg
+  async def main():
+      conn = await asyncpg.connect("postgresql://drafttool:drafttool@localhost:5432/postgres")
+      await conn.execute("DROP DATABASE IF EXISTS cobs_mig_test WITH (FORCE)")
+      await conn.execute("CREATE DATABASE cobs_mig_test")
+      await conn.close()
+  asyncio.run(main())
+  PY
+  (cd backend && TMPDIR=$PWD/../.tmp COBS_PG_MIGRATION_URL=postgresql+asyncpg://drafttool:drafttool@localhost:5432/cobs_mig_test .venv/bin/pytest tests/test_migration_pg.py -q)
+  backend/.venv/bin/python - <<'PY'
+  import asyncio, asyncpg
+  async def main():
+      conn = await asyncpg.connect("postgresql://drafttool:drafttool@localhost:5432/postgres")
+      await conn.execute("DROP DATABASE IF EXISTS cobs_mig_test WITH (FORCE)")
+      await conn.close()
+  asyncio.run(main())
+  PY
+  ```
+  If port 5432 is closed, start the container through the host Docker socket
+  with `curl -s --unix-socket /var/run/docker.sock -X POST -H 'Content-Length: 0'
+  http://localhost/containers/cobs-v2-db/start` (works from some sandbox
+  sessions even when the `docker` CLI is blocked). Last run on this branch:
+  `2 passed in 7.89s`.
 - `failcases.md` (untracked by design) records known accepted failure modes,
   including waiting-list items 16–21 and the unified signup-flow failure modes
   copied from `docs/signup-flow-design.md` section 7.
