@@ -408,6 +408,7 @@
     "paymentSaved": "Payment settings saved.",
     "paymentSaveFailed": "Payment settings could not be saved.",
     "playerPaid": "Paid",
+    "playerPaymentDue": "Payment due",
     "playerOverdue": "Overdue"
   },
   "team": {

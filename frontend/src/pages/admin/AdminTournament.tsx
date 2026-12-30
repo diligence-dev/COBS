@@ -64,6 +64,7 @@ import { useDraftDetails } from "../../hooks/useDraftDetails";
 import { notifyError } from "../../utils/notify";
 import { describeError, describeFailure } from "../../utils/errors";
 import { downloadFile } from "../../utils/download";
+import { formatDeadline } from "../../utils/deadline";
 import i18n from "../../i18n";
 import { JoinLinkCard } from "../../components/JoinLinkCard";
 import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
@@ -673,6 +674,12 @@ function PlayersTab({
     ),
     [paymentStatus]
   );
+  const paymentDue = (tpId: string) => {
+    const confirmedAt = paymentByPlayer[tpId]?.confirmed_at;
+    const days = paymentSettings?.deadline_days;
+    if (!confirmedAt || days == null) return null;
+    return formatDeadline(new Date(Date.parse(confirmedAt) + days * 86_400_000).toISOString());
+  };
 
   const playerVotes = useMemo(() => {
     if (!voteSummary) return {};
@@ -760,6 +767,7 @@ function PlayersTab({
               <Table.Th ta="right">L</Table.Th>
               <Table.Th>Status</Table.Th>
               {paymentsEnabled && <Table.Th>{t("adminTournament.playerPaid")}</Table.Th>}
+              {paymentsEnabled && <Table.Th>{t("adminTournament.playerPaymentDue")}</Table.Th>}
               {!casual && <Table.Th>{t("adminTournament.votes")}</Table.Th>}
               {hasSignupQuestions && <Table.Th>{t("adminTournament.signupAnswers")}</Table.Th>}
               {canImpersonate && <Table.Th />}
@@ -774,11 +782,6 @@ function PlayersTab({
                     {p.is_guest && (
                       <Badge size="xs" variant="light" color="gray">
                         {t("adminTournament.guest")}
-                      </Badge>
-                    )}
-                    {paymentByPlayer[p.id]?.overdue && (
-                      <Badge size="xs" variant="light" color="red">
-                        {t("adminTournament.playerOverdue")}
                       </Badge>
                     )}
                     {!p.dropped && (
@@ -812,6 +815,20 @@ function PlayersTab({
                         disabled={savingPaid === p.id}
                         onChange={(e) => setPaid(p.id, e.currentTarget.checked)}
                       />
+                    ) : "—"}
+                  </Table.Td>
+                )}
+                {paymentsEnabled && (
+                  <Table.Td>
+                    {!p.dropped && paymentDue(p.id) ? (
+                      <Group gap="xs" wrap="nowrap">
+                        {paymentByPlayer[p.id]?.overdue && (
+                          <Badge size="xs" variant="light" color="red">
+                            {t("adminTournament.playerOverdue")}
+                          </Badge>
+                        )}
+                        <Text size="sm">{paymentDue(p.id)}</Text>
+                      </Group>
                     ) : "—"}
                   </Table.Td>
                 )}

@@ -819,8 +819,19 @@ describe("AdminTournament payments", () => {
     expect(calls("GET /tournaments/t1/payment-status")).toBe(1);
     const maxRow = await waitFor(() => playerRow("max"));
     const evaRow = playerRow("eva");
-    expect(within(maxRow).getByText(de.adminTournament.playerOverdue)).toBeInTheDocument();
-    expect(within(evaRow).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+    const statusColumn = headers.indexOf("Status");
+    const dueColumn = headers.indexOf(de.adminTournament.playerPaymentDue);
+    const maxCells = within(maxRow).getAllByRole("cell");
+    const evaCells = within(evaRow).getAllByRole("cell");
+    expect(maxCells[statusColumn]).toHaveTextContent(de.common.active);
+    expect(within(maxCells[statusColumn]).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    expect(within(maxCells[0]).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    const maxOverdueBadge = within(maxCells[dueColumn]).getByText(de.adminTournament.playerOverdue);
+    const maxDueDate = within(maxCells[dueColumn]).getByText("08.12.2026, 11:00");
+    expect(maxOverdueBadge.compareDocumentPosition(maxDueDate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(evaCells[statusColumn]).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    expect(within(evaCells[dueColumn]).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
     const maxSwitch = within(maxRow).getByRole("switch", { name: de.adminTournament.playerPaid });
     const evaSwitch = within(evaRow).getByRole("switch", { name: de.adminTournament.playerPaid });
     expect(maxSwitch).not.toBeChecked();
@@ -837,7 +848,39 @@ describe("AdminTournament payments", () => {
     await waitFor(() => expect(within(playerRow("max")).getByRole(
       "switch", { name: de.adminTournament.playerPaid }
     )).toBeChecked());
-    expect(within(playerRow("max")).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    const maxCellsAfter = within(playerRow("max")).getAllByRole("cell");
+    expect(maxCellsAfter[statusColumn]).toHaveTextContent(de.common.active);
+    expect(within(maxCellsAfter[dueColumn]).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+    expect(within(maxCellsAfter[dueColumn]).getByText("08.12.2026, 11:00")).toBeInTheDocument();
+  });
+
+  it("shows the payment due date from confirmation plus the deadline", async () => {
+    paymentSettings = enabledSettings;
+    paymentStatus = [
+      { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
+      { tp_id: "tp2", username: "eva", paid: false, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
+    ];
+    await openPlayersTab();
+
+    expect(await screen.findByRole("columnheader", {
+      name: de.adminTournament.playerPaymentDue,
+    })).toBeInTheDocument();
+    const maxRow = await waitFor(() => playerRow("max"));
+    expect(within(maxRow).getByText("08.12.2026, 11:00")).toBeInTheDocument();
+    expect(within(playerRow("eva")).getByText("27.12.2026, 11:00")).toBeInTheDocument();
+  });
+
+  it("shows no payment due date without a confirmation date", async () => {
+    paymentSettings = enabledSettings;
+    paymentStatus = [
+      { tp_id: "tp1", username: "max", paid: false, confirmed_at: null, overdue: false },
+    ];
+    await openPlayersTab();
+
+    const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+    const dueColumn = headers.indexOf(de.adminTournament.playerPaymentDue);
+    const maxRow = await waitFor(() => playerRow("max"));
+    expect(within(maxRow).getAllByRole("cell")[dueColumn]).toHaveTextContent("—");
   });
 
   it("shows no paid switch for a dropped player", async () => {

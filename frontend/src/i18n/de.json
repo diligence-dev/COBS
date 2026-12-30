@@ -408,6 +408,7 @@
     "paymentSaved": "Zahlungseinstellungen gespeichert.",
     "paymentSaveFailed": "Zahlungseinstellungen konnten nicht gespeichert werden.",
     "playerPaid": "Bezahlt",
+    "playerPaymentDue": "Bezahlung bis",
     "playerOverdue": "Überfällig"
   },
   "team": {
