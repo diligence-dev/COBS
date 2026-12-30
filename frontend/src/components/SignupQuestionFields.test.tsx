@@ -18,6 +18,7 @@ const textQuestion: SignupQuestion = {
   help_en: "Keep it short.\nEdition welcome.",
   required: true,
   options: [],
+  system_key: null,
 };
 
 const emailQuestion: SignupQuestion = {
@@ -29,6 +30,7 @@ const emailQuestion: SignupQuestion = {
   help_en: "",
   required: false,
   options: [],
+  system_key: null,
 };
 
 const checkboxQuestion: SignupQuestion = {
@@ -43,6 +45,19 @@ const checkboxQuestion: SignupQuestion = {
     { de: "Modern", en: "Modern" },
     { de: "Pauper", en: "Pauper EDH" },
   ],
+  system_key: null,
+};
+
+const amountQuestion: SignupQuestion = {
+  id: "q4",
+  kind: "text",
+  text_de: "Beitrag",
+  text_en: "Contribution",
+  help_de: "Zeile 1\nZeile 2",
+  help_en: "Line 1\nLine 2",
+  required: true,
+  options: [],
+  system_key: "amount",
 };
 
 /** Keeps the answers and shows what a signup would submit. */
@@ -51,7 +66,7 @@ function Harness({ questions, errors }: { questions: SignupQuestion[]; errors?: 
   return (
     <>
       <SignupQuestionFields questions={questions} answers={answers} onChange={setAnswers} errors={errors} />
-      <output data-testid="payload">{JSON.stringify(toSignupAnswers(answers))}</output>
+      <output data-testid="payload">{JSON.stringify(toSignupAnswers(answers, questions))}</output>
     </>
   );
 }
@@ -154,10 +169,30 @@ describe("SignupQuestionFields", () => {
     expect(field.getAttribute("aria-describedby")).toContain(error.id);
   });
 
+  it("renders the locked amount question as a required text field with its help", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Harness questions={[amountQuestion]} />);
+
+    const field = screen.getByRole("textbox", { name: amountQuestion.text_de });
+    expect(field).toBeRequired();
+    expect(field).toHaveAttribute("type", "text");
+    expect(screen.getByText("Zeile 1 Zeile 2")).toHaveStyle({ whiteSpace: "pre-line" });
+    await user.type(field, "10 €");
+
+    expect(payload()).toEqual([{ question_id: "q4", text: "10 €" }]);
+  });
+
   it("toSignupAnswers sends checkbox answers as sorted option indexes", () => {
     expect(toSignupAnswers({ a: ["2", "0"], b: "Text" })).toEqual([
       { question_id: "a", text: "", options: [0, 2] },
       { question_id: "b", text: "Text" },
+    ]);
+  });
+
+  it("toSignupAnswers leaves out the locked email question", () => {
+    const lockedEmail: SignupQuestion = { ...emailQuestion, id: "le", system_key: "email" };
+    expect(toSignupAnswers({ le: "x", q1: "Burn" }, [lockedEmail, textQuestion])).toEqual([
+      { question_id: "q1", text: "Burn" },
     ]);
   });
 });

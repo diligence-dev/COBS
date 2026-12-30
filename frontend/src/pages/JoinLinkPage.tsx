@@ -139,7 +139,7 @@ export function JoinLinkPage() {
 
   /** Repeats the join request that produced the staging answer, with the form state intact. */
   const send = (chosen: JoinKind) => {
-    void signup.run(() => joinWith(chosen, toSignupAnswers(signup.answers)));
+    void signup.run(() => joinWith(chosen, toSignupAnswers(signup.answers, signup.questions)));
   };
 
   /** The form first checks the join and shows the questions; only the questions

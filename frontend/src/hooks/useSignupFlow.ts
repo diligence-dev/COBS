@@ -4,7 +4,9 @@ import { ApiError } from "../api/client";
 import type { PendingSignupResponse, SignupQuestion } from "../api/types";
 import type { SignupAnswers } from "../components/SignupQuestionFields";
 import { describeFailure } from "../utils/errors";
-import { invalidEmails, isMailAddress, localizedQuestion, missingRequired } from "../utils/signupQuestions";
+import {
+  answerableQuestions, invalidEmails, isMailAddress, localizedQuestion, missingRequired,
+} from "../utils/signupQuestions";
 
 /** Two-step joining, shared by the join code page and the join link page:
  * the identity form first, the tournament's signup questions second. */
@@ -37,7 +39,7 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
     setEmailRequired(required);
     setPending(null);
     if (loaded.length === 0 && !required) return false;
-    const ids = new Set(loaded.map((question) => question.id));
+    const ids = new Set(answerableQuestions(loaded).map((question) => question.id));
     setQuestions(loaded);
     setAnswers((typed) => Object.fromEntries(Object.entries(typed).filter(([id]) => ids.has(id))));
     setMissingIds([]);
@@ -84,9 +86,10 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
   /** True when every required question is answered and every e-mail is an address;
    * otherwise marks both and names the missing questions first. */
   const complete = (): boolean => {
-    const missing = missingRequired(questions, answers);
+    const answerable = answerableQuestions(questions);
+    const missing = missingRequired(answerable, answers);
     // A blank required e-mail counts as missing, not as malformed.
-    const invalid = invalidEmails(questions, answers).filter((question) => !missing.includes(question));
+    const invalid = invalidEmails(answerable, answers).filter((question) => !missing.includes(question));
     const badEmail = emailRequired && !isMailAddress(email);
     setMissingIds(missing.map((question) => question.id));
     setInvalidIds(invalid.map((question) => question.id));

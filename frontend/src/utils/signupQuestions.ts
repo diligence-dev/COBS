@@ -15,12 +15,17 @@ export function localizedQuestion(question: SignupQuestion, language: string) {
   };
 }
 
+/** The questions a player answers; the locked email row only labels the dedicated field. */
+export function answerableQuestions(questions: SignupQuestion[]): SignupQuestion[] {
+  return questions.filter((question) => question.system_key !== "email");
+}
+
 /** The required questions that have no answer yet, in the order they are shown. */
 export function missingRequired(
   questions: SignupQuestion[],
   answers: Record<string, string | string[] | undefined>,
 ): SignupQuestion[] {
-  return questions.filter((question) => {
+  return answerableQuestions(questions).filter((question) => {
     if (!question.required) return false;
     const answer = answers[question.id];
     return Array.isArray(answer) ? answer.length === 0 : !answer?.trim();
@@ -41,7 +46,7 @@ export function invalidEmails(
   questions: SignupQuestion[],
   answers: Record<string, string | string[] | undefined>,
 ): SignupQuestion[] {
-  return questions.filter((question) => {
+  return answerableQuestions(questions).filter((question) => {
     if (question.kind !== "email") return false;
     const answer = answers[question.id];
     // Trimmed, as the server checks it; only spaces count as empty.

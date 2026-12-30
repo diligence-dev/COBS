@@ -58,6 +58,7 @@ const signupQuestion: SignupQuestion = {
   help_en: "",
   required: true,
   options: [],
+  system_key: null,
 };
 
 function TournamentStub() {
@@ -356,6 +357,41 @@ describe("JoinLinkPage", () => {
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
       username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }],
+    });
+  });
+
+  it("renders the locked email and amount questions for an account join", async () => {
+    const lockedEmail = {
+      id: "le", kind: "email" as const, required: true,
+      text_de: "Turniermail", text_en: "Event mail",
+      help_de: "Kontakt", help_en: "Contact", options: [], system_key: "email" as const,
+    };
+    const lockedAmount = {
+      id: "la", kind: "text" as const, required: true,
+      text_de: "Beitrag", text_en: "Contribution",
+      help_de: "", help_en: "", options: [], system_key: "amount" as const,
+    };
+    info = {
+      ...casualInfo, is_casual: false, guests: [], email_required: true,
+      signup_questions: [lockedEmail, lockedAmount],
+    };
+    posts["/join-links/tok1/account/check"] = { already_joined: false };
+    posts["/join-links/tok1/account"] = { access_token: "acc-tok", user_id: "u1" };
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText(de.join.username, { exact: false }), "Neu");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
+
+    const email = await screen.findByLabelText("Turniermail", { exact: false });
+    await userEvent.type(email, "anna@example.com");
+    await userEvent.type(screen.getByRole("textbox", { name: "Beitrag" }), "10 €");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+    expect(postBody("/join-links/tok1/account")).toEqual({
+      username: "Neu", password: "geheim123",
+      answers: [{ question_id: "la", text: "10 €" }], email: "anna@example.com",
     });
   });
 

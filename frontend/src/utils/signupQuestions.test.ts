@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SignupQuestion } from "../api/types";
-import { invalidEmails, localizedQuestion, missingRequired, pick, questionProblem } from "./signupQuestions";
+import {
+  answerableQuestions, invalidEmails, localizedQuestion, missingRequired, pick, questionProblem,
+} from "./signupQuestions";
 
 const question: SignupQuestion = {
   id: "q1",
@@ -14,6 +16,7 @@ const question: SignupQuestion = {
     { de: "Modern", en: "Modern" },
     { de: "Pauper", en: "Pauper EDH" },
   ],
+  system_key: null,
 };
 
 describe("pick", () => {
@@ -60,6 +63,20 @@ describe("localizedQuestion", () => {
   });
 });
 
+describe("answerableQuestions", () => {
+  const lockedEmail: SignupQuestion = {
+    ...question, id: "le", kind: "email", options: [], system_key: "email",
+  };
+  const lockedAmount: SignupQuestion = {
+    ...question, id: "la", kind: "text", options: [], system_key: "amount",
+  };
+  const regular: SignupQuestion = { ...question, id: "r", options: [], system_key: null };
+
+  it("drops only the locked email question", () => {
+    expect(answerableQuestions([lockedEmail, lockedAmount, regular])).toEqual([lockedAmount, regular]);
+  });
+});
+
 describe("missingRequired", () => {
   const text: SignupQuestion = { ...question, id: "t", kind: "text", options: [] };
 
@@ -73,6 +90,13 @@ describe("missingRequired", () => {
     expect(missingRequired([text], { t: "Burn" })).toEqual([]);
     expect(missingRequired([question], { q1: ["0"] })).toEqual([]);
     expect(missingRequired([{ ...text, required: false }], {})).toEqual([]);
+  });
+
+  it("skips the locked email question", () => {
+    const lockedEmail: SignupQuestion = {
+      ...text, id: "le", kind: "email", required: true, system_key: "email",
+    };
+    expect(missingRequired([lockedEmail], {})).toEqual([]);
   });
 });
 
@@ -116,5 +140,10 @@ describe("invalidEmails", () => {
 
   it("checks only e-mail questions", () => {
     expect(invalidEmails([text], { t: "max@" })).toEqual([]);
+  });
+
+  it("skips the locked email question", () => {
+    const lockedEmail: SignupQuestion = { ...email, id: "le", system_key: "email" };
+    expect(invalidEmails([lockedEmail], { le: "max@" })).toEqual([]);
   });
 });

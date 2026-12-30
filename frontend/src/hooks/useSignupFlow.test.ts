@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { SignupQuestion } from "../api/types";
+import { toSignupAnswers } from "../components/SignupQuestionFields";
 import de from "../i18n/de.json";
 import { renderHookWithProviders } from "../test/render";
 import { useSignupFlow } from "./useSignupFlow";
@@ -11,14 +12,25 @@ function question(id: string, kind: SignupQuestion["kind"], required: boolean): 
     text_de: `Frage ${id}`, text_en: `Question ${id}`,
     help_de: "", help_en: "",
     options: kind === "checkboxes" ? [{ de: "Ja", en: "Yes" }] : [],
+    system_key: null,
   };
 }
 
 const q1 = question("q1", "text", false);
 const q2 = question("q2", "text", false);
+const lockedEmail: SignupQuestion = {
+  ...question("le", "email", true),
+  text_de: "Mailadresse", text_en: "Mail address",
+  system_key: "email",
+};
+const lockedAmount: SignupQuestion = {
+  ...question("la", "text", true),
+  text_de: "Beitrag", text_en: "Contribution",
+  system_key: "amount",
+};
 
-function setup() {
-  return renderHookWithProviders(() => useSignupFlow("failed"));
+function setup(initialEmail = "") {
+  return renderHookWithProviders(() => useSignupFlow("failed", initialEmail));
 }
 
 describe("useSignupFlow", () => {
@@ -102,5 +114,37 @@ describe("useSignupFlow", () => {
     let ok = false;
     act(() => { ok = result.current.complete(); });
     expect(ok).toBe(true);
+  });
+
+  it("requires amount but does not require the locked email answer", () => {
+    const { result } = setup("anna@example.com");
+
+    act(() => { result.current.begin([lockedEmail, lockedAmount], true); });
+    act(() => { result.current.changeAnswers({ [lockedAmount.id]: "" }); });
+    let ok = true;
+    act(() => { ok = result.current.complete(); });
+    expect(ok).toBe(false);
+    expect(result.current.missingIds).toEqual([lockedAmount.id]);
+    expect(result.current.invalidIds).toEqual([]);
+    expect(result.current.error).toBe(de.join.answersMissing.replace("{{questions}}", "Beitrag"));
+
+    act(() => { result.current.changeAnswers({ [lockedAmount.id]: "10 €" }); });
+    act(() => { ok = result.current.complete(); });
+    expect(ok).toBe(true);
+    expect(toSignupAnswers(result.current.answers, result.current.questions))
+      .toEqual([{ question_id: lockedAmount.id, text: "10 €" }]);
+  });
+
+  it("drops a typed answer to the locked email question", () => {
+    const { result } = setup();
+
+    act(() => { result.current.begin([lockedEmail, lockedAmount], true); });
+    act(() => {
+      result.current.changeAnswers({ [lockedEmail.id]: "typed", [lockedAmount.id]: "10 €" });
+    });
+    act(() => { result.current.back(); });
+    act(() => { result.current.begin([lockedEmail, lockedAmount], true); });
+
+    expect(result.current.answers).toEqual({ [lockedAmount.id]: "10 €" });
   });
 });

@@ -64,7 +64,7 @@ export function JoinPage() {
   /** The form first loads the questions; only the questions step joins with answers. */
   const submit = async (join: (answers: SignupAnswerInput[]) => Promise<void>) => {
     if (signup.step === "questions") {
-      if (signup.complete()) await signup.run(() => join(toSignupAnswers(signup.answers)));
+      if (signup.complete()) await signup.run(() => join(toSignupAnswers(signup.answers, signup.questions)));
       return;
     }
     await signup.run(async () => {
@@ -112,7 +112,7 @@ export function JoinPage() {
           {signup.pending ? (
             <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
               onResend={() => void signup.run(
-                () => (user ? joinAuthenticated : joinAnonymous)(toSignupAnswers(signup.answers)))}
+                () => (user ? joinAuthenticated : joinAnonymous)(toSignupAnswers(signup.answers, signup.questions)))}
               onEdit={signup.editPending}
               loading={signup.loading} error={signup.error} />
           ) : signup.step === "questions" ? (

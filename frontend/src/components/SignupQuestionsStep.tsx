@@ -2,6 +2,7 @@ import { Alert, Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import type { SignupQuestion } from "../api/types";
+import { answerableQuestions, localizedQuestion } from "../utils/signupQuestions";
 import { SignupQuestionFields, type SignupAnswers } from "./SignupQuestionFields";
 
 /** The second step of a join: the mail address, the tournament's questions, then the join itself. */
@@ -39,13 +40,17 @@ export function SignupQuestionsStep({
   onBack: () => void;
   onSubmit: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const emailQuestion = questions.find((question) => question.system_key === "email");
+  const emailCopy = emailQuestion ? localizedQuestion(emailQuestion, i18n.language) : null;
+  const emailLabel = emailCopy?.text || t("join.emailLabel");
+  const emailHint = emailCopy?.help || t("join.emailHint");
 
   return (
     <form noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <Stack>
         {emailRequired && (
-          <TextInput label={t("join.emailLabel")} description={t("join.emailHint")} required
+          <TextInput label={emailLabel} description={emailHint} required
             type="email" autoComplete="email" maxLength={254} value={email}
             error={emailInvalid ? t("join.emailInvalid") : undefined}
             onChange={(e) => onEmailChange(e.target.value)} />
@@ -54,7 +59,7 @@ export function SignupQuestionsStep({
           <Text fw={500}>{t("join.questionsTitle")}</Text>
           <Text size="sm" c="dimmed">{t("join.questionsHint")}</Text>
         </Stack>
-        <SignupQuestionFields questions={questions} answers={answers} onChange={onAnswersChange}
+        <SignupQuestionFields questions={answerableQuestions(questions)} answers={answers} onChange={onAnswersChange}
           errors={Object.fromEntries([
             ...missingIds.map((id) => [id, t("join.answerRequired")]),
             ...invalidIds.map((id) => [id, t("join.emailInvalid")]),

@@ -8,12 +8,22 @@ import { SignupQuestionsStep } from "./SignupQuestionsStep";
 const required: SignupQuestion = {
   id: "r", kind: "text", required: true,
   text_de: "Womit spielst du?", text_en: "What do you play?",
-  help_de: "", help_en: "", options: [],
+  help_de: "", help_en: "", options: [], system_key: null,
 };
 const emailQuestion: SignupQuestion = {
   id: "e", kind: "email", required: false,
   text_de: "E-Mail", text_en: "E-mail",
-  help_de: "", help_en: "", options: [],
+  help_de: "", help_en: "", options: [], system_key: null,
+};
+const lockedEmail: SignupQuestion = {
+  id: "le", kind: "email", required: true,
+  text_de: "Mailadresse X", text_en: "Mail address X",
+  help_de: "HX", help_en: "HX", options: [], system_key: "email",
+};
+const lockedAmount: SignupQuestion = {
+  id: "la", kind: "text", required: true,
+  text_de: "Beitrag", text_en: "Contribution",
+  help_de: "Help", help_en: "Help", options: [], system_key: "amount",
 };
 
 function renderStep(emailRequired: boolean, email = "anna@example.com") {
@@ -68,5 +78,38 @@ describe("SignupQuestionsStep", () => {
       .toContain(missing.id);
     expect(screen.getByRole("textbox", { name: emailQuestion.text_de }).getAttribute("aria-describedby"))
       .toContain(invalid.id);
+  });
+
+  it("renders the locked email question as the dedicated email field and amount as a question", () => {
+    renderWithProviders(
+      <SignupQuestionsStep questions={[lockedEmail, lockedAmount]} answers={{}}
+        missingIds={[]} invalidIds={[]} error="" loading={false} submitLabel="Join"
+        emailRequired email="anna@example.com" onEmailChange={vi.fn()}
+        onAnswersChange={vi.fn()} onBack={vi.fn()} onSubmit={vi.fn()} />,
+    );
+
+    const email = screen.getByLabelText("Mailadresse X", { exact: false });
+    expect(email).toHaveValue("anna@example.com");
+    expect(email).toHaveAttribute("type", "email");
+    expect(email).toHaveAccessibleDescription("HX");
+    expect(screen.getAllByRole("textbox").filter((field) => field.getAttribute("type") === "email"))
+      .toHaveLength(1);
+    const amount = screen.getByRole("textbox", { name: "Beitrag" });
+    expect(amount).toBeRequired();
+    expect(amount).toHaveAccessibleDescription("Help");
+    expect(email.compareDocumentPosition(amount) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("falls back to the join hint when the locked email help is empty", () => {
+    const noHelp: SignupQuestion = { ...lockedEmail, help_de: "", help_en: "" };
+    renderWithProviders(
+      <SignupQuestionsStep questions={[noHelp]} answers={{}}
+        missingIds={[]} invalidIds={[]} error="" loading={false} submitLabel="Join"
+        emailRequired email="" onEmailChange={vi.fn()}
+        onAnswersChange={vi.fn()} onBack={vi.fn()} onSubmit={vi.fn()} />,
+    );
+
+    const email = screen.getByLabelText("Mailadresse X", { exact: false });
+    expect(email).toHaveAccessibleDescription(de.join.emailHint);
   });
 });

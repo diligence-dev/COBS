@@ -36,6 +36,7 @@ const consentQuestion = {
   help_en: "",
   required: true,
   options: [{ de: "Ich stimme zu", en: "I consent" }],
+  system_key: null,
 };
 
 beforeEach(() => {
@@ -93,6 +94,7 @@ describe("JoinPage", () => {
           help_en: "",
           required: true,
           options: [],
+          system_key: null,
         }], email_required: false }
         : path === "/tournaments/join-check" ? { already_joined: false } : { access_token: "tok" }
     );
@@ -131,6 +133,7 @@ describe("JoinPage", () => {
           help_en: "",
           required: true,
           options: [],
+          system_key: null,
         }], email_required: false };
       }
       if (path === "/tournaments/join-check") throw new ApiError(422, "password: mindestens 8 Zeichen");
@@ -158,6 +161,7 @@ describe("JoinPage", () => {
           help_en: "",
           required: true,
           options: [],
+          system_key: null,
         }], email_required: false }
         : path === "/tournaments/join-check" ? { already_joined: false } : { access_token: "tok" }
     );
@@ -438,6 +442,49 @@ describe("JoinPage", () => {
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body).toEqual({ join_code: "ABCD1234", email: "anna@example.com", answers: [] });
     expect(setToken).not.toHaveBeenCalled();
+  });
+
+  it("uses the locked email and amount questions from the event", async () => {
+    const lockedEmail = {
+      id: "le", kind: "email" as const, required: true,
+      text_de: "Turniermail", text_en: "Event mail",
+      help_de: "Kontakt", help_en: "Contact", options: [], system_key: "email" as const,
+    };
+    const lockedAmount = {
+      id: "la", kind: "text" as const, required: true,
+      text_de: "Beitrag", text_en: "Contribution",
+      help_de: "", help_en: "", options: [], system_key: "amount" as const,
+    };
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) {
+        return { questions: [lockedEmail, lockedAmount], email_required: true };
+      }
+      if (path === "/tournaments/join-check") return { already_joined: false };
+      if (path === "/tournaments/join") return { access_token: "tok" };
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+    const email = await screen.findByLabelText("Turniermail", { exact: false });
+    expect(email).toHaveAccessibleDescription("Kontakt");
+    await userEvent.type(email, "anna@example.com");
+    const amount = screen.getByRole("textbox", { name: "Beitrag" });
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect((await screen.findAllByText(de.join.answerRequired)).length).toBeGreaterThan(0);
+    expect(mockFetch.mock.calls.some(([path]) => path === "/tournaments/join")).toBe(false);
+
+    await userEvent.type(amount, "10 €");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    await waitFor(() => expect(setToken).toHaveBeenCalledWith("tok"));
+    const call = mockFetch.mock.calls.find(([path]) => path === "/tournaments/join");
+    const body = JSON.parse(String(call?.[1]?.body));
+    expect(body).toEqual({
+      join_code: "ABCD1234", username: "neu", password: "geheim123",
+      answers: [{ question_id: "la", text: "10 €" }], email: "anna@example.com",
+    });
   });
 
   it("asks an anonymous player for a mail address when the event requires one", async () => {

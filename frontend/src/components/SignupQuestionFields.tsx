@@ -1,7 +1,7 @@
 import { Checkbox, Stack, Text, TextInput } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import type { SignupAnswerInput, SignupQuestion } from "../api/types";
-import { localizedQuestion } from "../utils/signupQuestions";
+import { answerableQuestions, localizedQuestion } from "../utils/signupQuestions";
 
 /** The answers typed so far, keyed by question id; a checkbox question holds the
  * indexes of its checked options as text ("0", "2"). */
@@ -86,9 +86,16 @@ function SignupQuestionField({
   );
 }
 
-/** The typed answers as the request body expects them. */
-export function toSignupAnswers(answers: SignupAnswers): SignupAnswerInput[] {
-  return Object.entries(answers).map(([question_id, answer]) =>
+/** The typed answers as the request body expects them; with the questions given,
+ * answers to the locked email row are left out. */
+export function toSignupAnswers(answers: SignupAnswers, questions?: SignupQuestion[]): SignupAnswerInput[] {
+  const entries: [string, string | string[]][] = questions === undefined
+    ? Object.entries(answers)
+    : answerableQuestions(questions).flatMap((question) => {
+      const answer = answers[question.id];
+      return answer === undefined ? [] : [[question.id, answer] as const];
+    });
+  return entries.map(([question_id, answer]) =>
     Array.isArray(answer)
       ? { question_id, text: "", options: answer.map(Number).sort((a, b) => a - b) }
       : { question_id, text: answer });
