@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel as PydanticBaseModel
 
 from cobs.logic.ws_manager import manager
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.responses import JSONResponse
@@ -22,12 +22,11 @@ from cobs.auth.jwt import create_access_token, hash_password, verify_password
 from cobs.database import get_db
 from cobs.logic import waitlist
 from cobs.logic.areas import resolve_area_for_create
-from cobs.logic.pending import confirmed_with, start_pending
+from cobs.logic.pending import needs_confirmation, start_pending
 from cobs.logic.players import (
     add_player_to_tournament,
     broadcast_player_joined,
-    find_player,
-    registration_open,
+    check_join,
     signup_questions,
 )
 from cobs.logic.secrets import encrypt_secret
@@ -58,6 +57,7 @@ from cobs.schemas.signup import (
 from cobs.schemas.tournament import (
     JoinByCodeRequest,
     JoinCheckRequest,
+    JoinCheckResponse,
     JoinQuestions,
     JoinTournamentRequest,
     PaidUpdate,
@@ -233,29 +233,57 @@ async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.post("/join-check", status_code=204)
+@router.post("/join-check", response_model=JoinCheckResponse)
 async def join_check(body: JoinCheckRequest, db: AsyncSession = Depends(get_db)):
-    """Check the account fields before the signup questions are answered.
+    """Apply the rules of /join before the signup questions are answered.
 
     A new account would only be created by the join itself, so the row the
     check creates is rolled back; an existing account has its password checked.
     """
-    result = await db.execute(
-        select(Tournament).where(Tournament.join_code == body.join_code.upper())
-    )
-    tournament = result.scalar_one_or_none()
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Invalid join code")
-    if tournament.status == TournamentStatus.FINISHED:
-        raise HTTPException(status_code=400, detail="Tournament is finished")
-
     try:
-        await resolve_account(
+        result = await db.execute(
+            select(Tournament).where(Tournament.join_code == body.join_code.upper())
+        )
+        tournament = result.scalar_one_or_none()
+        if not tournament:
+            raise HTTPException(status_code=404, detail="Invalid join code")
+        if tournament.status == TournamentStatus.FINISHED:
+            raise HTTPException(status_code=400, detail="Tournament is finished")
+
+        user = await resolve_account(
             db, body.username, body.password, body.first_name, body.last_name
+        )
+        already_joined = await check_join(
+            db, tournament, user, require_open=tournament.is_casual
         )
     finally:
         await db.rollback()
-    return Response(status_code=204)
+    return JoinCheckResponse(already_joined=already_joined)
+
+
+@router.post("/join-by-code-check", response_model=JoinCheckResponse)
+async def join_by_code_check(
+    body: JoinByCodeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Apply the rules of /join-by-code before the signup questions are answered."""
+    try:
+        result = await db.execute(
+            select(Tournament).where(Tournament.join_code == body.join_code.upper())
+        )
+        tournament = result.scalar_one_or_none()
+        if not tournament:
+            raise HTTPException(status_code=404, detail="Ungültiger Join-Code")
+        if tournament.status == TournamentStatus.FINISHED:
+            raise HTTPException(status_code=400, detail="Turnier ist beendet")
+
+        already_joined = await check_join(
+            db, tournament, user, require_open=tournament.is_casual
+        )
+    finally:
+        await db.rollback()
+    return JoinCheckResponse(already_joined=already_joined)
 
 
 @router.get("/{tournament_id}", response_model=TournamentDetailResponse)
@@ -448,14 +476,13 @@ async def resolve_account(
 async def _check_casual_registration(
     db: AsyncSession, tournament: Tournament, user: User
 ) -> None:
-    """Casual tournaments take new players only while registration is open."""
-    if not tournament.is_casual:
-        return
-    if await find_player(db, tournament.id, user.id) is not None:
-        return
-    if not await registration_open(db, tournament):
+    """Casual tournaments take new players only while registration is open.
+    The same rules as the join checks; rolls back before raising."""
+    try:
+        await check_join(db, tournament, user, require_open=tournament.is_casual)
+    except HTTPException:
         await db.rollback()
-        raise HTTPException(status_code=400, detail="Anmeldung ist geschlossen")
+        raise
 
 
 @router.post("/join", response_model=TokenResponse)
@@ -474,10 +501,13 @@ async def join_tournament(
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Tournament is finished")
 
-    if tournament.require_email and (
-        not confirmed_with(await find_user_by_login_name(db, body.username), body.email)
-        or not await waitlist.seat_free(db, tournament)
-    ):
+    # The password first: what follows must not tell a stranger anything
+    # about the account.
+    account = await find_user_by_login_name(db, body.username)
+    if account is not None and not verify_password(body.password, account.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid password")
+
+    if await needs_confirmation(db, tournament, account, body.email):
         row = await start_pending(
             db,
             tournament,
@@ -527,10 +557,7 @@ async def join_tournament_authenticated(
     if tournament.status == TournamentStatus.FINISHED:
         raise HTTPException(status_code=400, detail="Turnier ist beendet")
 
-    if tournament.require_email and (
-        not confirmed_with(user, body.email)
-        or not await waitlist.seat_free(db, tournament)
-    ):
+    if await needs_confirmation(db, tournament, user, body.email):
         row = await start_pending(
             db,
             tournament,
@@ -598,25 +625,50 @@ async def set_signup_questions(
     user: User = Depends(require_tournament_manager),
     db: AsyncSession = Depends(get_db),
 ):
-    """Replace the signup questions; the order of the list is the order shown."""
-    for question in await signup_questions(db, tournament_id):
-        await db.delete(question)
-    await db.flush()
-    questions = [
-        SignupQuestion(
-            tournament_id=tournament_id,
-            position=position,
-            kind=question.kind,
-            text_de=question.text_de,
-            text_en=question.text_en,
-            help_de=question.help_de,
-            help_en=question.help_en,
-            required=question.required,
-            options=[option.model_dump() for option in question.options],
+    """Save the signup questions; the order of the list is the order shown.
+
+    A question sent with the id of one of this tournament's questions is updated
+    and keeps its answers; one without (or with an unknown) id is new. Questions
+    left out are deleted together with their answers; if any of them has
+    answers, only with ``delete_answered`` set (otherwise 409, nothing changes).
+    """
+    if not await db.get(Tournament, tournament_id):
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    existing = {
+        question.id: question for question in await signup_questions(db, tournament_id)
+    }
+    kept = {data.id for data in body.questions}
+    removed = [question_id for question_id in existing if question_id not in kept]
+    if removed and not body.delete_answered:
+        answered = await db.scalar(
+            select(SignupAnswer.id).where(SignupAnswer.question_id.in_(removed)).limit(1)
         )
-        for position, question in enumerate(body.questions)
-    ]
-    db.add_all(questions)
+        if answered is not None:
+            raise HTTPException(
+                status_code=409, detail="Frage mit Antworten würde gelöscht"
+            )
+    questions = []
+    for position, data in enumerate(body.questions):
+        question = existing.pop(data.id, None)
+        if question is None:
+            question = SignupQuestion(tournament_id=tournament_id)
+            db.add(question)
+        question.position = position
+        question.kind = data.kind
+        question.text_de = data.text_de
+        question.text_en = data.text_en
+        question.help_de = data.help_de
+        question.help_en = data.help_en
+        question.required = data.required
+        question.options = [option.model_dump() for option in data.options]
+        questions.append(question)
+    if existing:
+        # Explicit, so it does not depend on the database enforcing ON DELETE CASCADE.
+        await db.execute(
+            delete(SignupAnswer).where(SignupAnswer.question_id.in_(existing))
+        )
+        for question in existing.values():
+            await db.delete(question)
     await db.commit()
     return questions
 
@@ -631,6 +683,8 @@ async def signup_answers(
     db: AsyncSession = Depends(get_db),
 ):
     """The answers of all players, grouped by player, in question order."""
+    if not await db.get(Tournament, tournament_id):
+        raise HTTPException(status_code=404, detail="Tournament not found")
     result = await db.execute(
         select(
             TournamentPlayer.id,
@@ -876,6 +930,16 @@ async def update_mail_settings(
             raise HTTPException(status_code=422, detail="host: Ungültiger Host")
         if password is None and tournament.mail_password_enc is None:
             raise HTTPException(status_code=422, detail="password: Passwort erforderlich")
+        moved = (host, port, address) != (
+            tournament.mail_host, tournament.mail_port, tournament.mail_username
+        )
+        if password is None and moved:
+            # The stored password belongs to the stored account: it is never
+            # sent to another server or used for another address.
+            raise HTTPException(
+                status_code=422,
+                detail="password: Bitte das Passwort neu eingeben, wenn sich Adresse, Host oder Port ändern",
+            )
         tournament.mail_host = host
         tournament.mail_port = port
         tournament.mail_username = address

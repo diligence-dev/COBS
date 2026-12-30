@@ -1,0 +1,42 @@
+# Zusatz zur Testinstanz: ein Mailpit, das alle Mails abfängt, statt sie zuzustellen.
+# So lässt sich die Mail-Bestätigung testen, ohne ein echtes Postfach einzutragen.
+#
+# Einmalig im Dev-Checkout (Zertifikat für die verschlüsselte Übergabe, und eine
+# CA-Liste, mit der das Backend ihm zusätzlich zu den öffentlichen CAs vertraut):
+#   mkdir -p mailpit/certs
+#   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=mailpit" \
+#     -addext "subjectAltName=DNS:mailpit" \
+#     -keyout mailpit/certs/key.pem -out mailpit/certs/cert.pem
+#   chmod 644 mailpit/certs/key.pem
+#   docker run --rm python:3.12-slim cat /etc/ssl/certs/ca-certificates.crt > mailpit/bundle.pem
+#   cat mailpit/certs/cert.pem >> mailpit/bundle.pem
+#
+# Start:
+#   docker compose -f docker-compose.dev.yml -f docker-compose.dev-mailpit.yml up -d --build
+#
+# Im Turnier als Mailkonto eintragen: Host "mailpit", Port 1025, beliebige
+# Adresse, beliebiges Passwort. Die Oberfläche (Port 8025) zeigt alle Mails samt
+# Bestätigungslinks: nur mit Passwortschutz nach außen geben, siehe
+# caddy-sites/mailpit.caddy.example.
+services:
+  mailpit:
+    image: axllent/mailpit
+    environment:
+      MP_SMTP_TLS_CERT: /certs/cert.pem
+      MP_SMTP_TLS_KEY: /certs/key.pem
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_MAX_MESSAGES: "500"
+    volumes:
+      - ./mailpit/certs:/certs:ro
+    networks:
+      default:
+      edge:
+        aliases:
+          - cobs-dev-mailpit
+    restart: unless-stopped
+
+  backend:
+    environment:
+      SSL_CERT_FILE: /mail-ca/bundle.pem
+    volumes:
+      - ./mailpit/bundle.pem:/mail-ca/bundle.pem:ro

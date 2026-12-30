@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SignupQuestion } from "../api/types";
 import i18n from "../i18n";
 import { renderWithProviders } from "../test/render";
@@ -81,14 +81,54 @@ describe("SignupQuestionFields", () => {
     expect(screen.getByRole("textbox", { name: emailQuestion.text_de })).not.toHaveAccessibleDescription();
   });
 
-  it("submits the English labels of checked options joined with a comma", async () => {
+  it("submits the indexes of checked options in option order", async () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness questions={[checkboxQuestion]} />);
 
-    await user.click(screen.getByRole("checkbox", { name: "Modern" }));
     await user.click(screen.getByRole("checkbox", { name: "Pauper" }));
+    await user.click(screen.getByRole("checkbox", { name: "Modern" }));
 
-    expect(payload()).toEqual([{ question_id: "q3", text: "Modern, Pauper EDH" }]);
+    expect(payload()).toEqual([{ question_id: "q3", text: "", options: [0, 1] }]);
+  });
+
+  it("ticks one option when all options have only a German text", async () => {
+    const user = userEvent.setup();
+    const germanOnly: SignupQuestion = {
+      ...checkboxQuestion,
+      options: [{ de: "Ja", en: "" }, { de: "Nein", en: "" }],
+    };
+    const onChange = vi.fn();
+    renderWithProviders(<SignupQuestionFields questions={[germanOnly]} answers={{}} onChange={onChange} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Nein" }));
+
+    expect(onChange).toHaveBeenCalledWith({ q3: ["1"] });
+  });
+
+  it("checks only the option that was picked", async () => {
+    const user = userEvent.setup();
+    const germanOnly: SignupQuestion = {
+      ...checkboxQuestion,
+      options: [{ de: "Ja", en: "" }, { de: "Nein", en: "" }],
+    };
+    renderWithProviders(<Harness questions={[germanOnly]} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Nein" }));
+
+    expect(screen.getByRole("checkbox", { name: "Nein" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Ja" })).not.toBeChecked();
+  });
+
+  it("limits text answers to 2000 characters", () => {
+    renderWithProviders(<Harness questions={[textQuestion]} />);
+
+    expect(screen.getByRole("textbox", { name: textQuestion.text_de })).toHaveAttribute("maxlength", "2000");
+  });
+
+  it("limits e-mail answers to 254 characters", () => {
+    renderWithProviders(<Harness questions={[emailQuestion]} />);
+
+    expect(screen.getByRole("textbox", { name: emailQuestion.text_de })).toHaveAttribute("maxlength", "254");
   });
 
   it("marks only required questions", () => {
@@ -114,10 +154,10 @@ describe("SignupQuestionFields", () => {
     expect(field.getAttribute("aria-describedby")).toContain(error.id);
   });
 
-  it("passes plain strings through toSignupAnswers", () => {
-    expect(toSignupAnswers({ a: "Burn", b: ["Modern", "Pauper"] })).toEqual([
-      { question_id: "a", text: "Burn" },
-      { question_id: "b", text: "Modern, Pauper" },
+  it("toSignupAnswers sends checkbox answers as sorted option indexes", () => {
+    expect(toSignupAnswers({ a: ["2", "0"], b: "Text" })).toEqual([
+      { question_id: "a", text: "", options: [0, 2] },
+      { question_id: "b", text: "Text" },
     ]);
   });
 });

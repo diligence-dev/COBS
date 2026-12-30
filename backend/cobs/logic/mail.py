@@ -1,6 +1,8 @@
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 import aiosmtplib
 
@@ -16,6 +18,12 @@ from cobs.logic.mail_text import (
 )
 from cobs.logic.secrets import decrypt_secret
 from cobs.models.tournament import Tournament
+
+logger = logging.getLogger(__name__)
+
+# A hanging mail server must not hold a join request (and its database
+# connection) for long.
+SEND_TIMEOUT_SECONDS = 10
 
 
 @dataclass
@@ -39,18 +47,35 @@ async def _send(account: MailAccount, message: Message) -> None:
     email["From"] = account.username or ""
     email["To"] = message.to
     email["Subject"] = message.subject
+    # Not every server adds these, and a mail without them looks like spam.
+    email["Date"] = formatdate(usegmt=True)
+    email["Message-ID"] = make_msgid(domain=(account.username or "").rpartition("@")[2] or None)
     email.set_content(message.text)
     email.add_alternative(message.html, subtype="html")
+    implicit_tls = account.port == 465
     try:
         await aiosmtplib.send(
             email,
+            # Exactly this one recipient, whatever the To header parses to.
+            recipients=[message.to],
             hostname=account.host,
             port=account.port,
             username=account.username,
             password=account.password,
-            use_tls=account.port == 465,
+            use_tls=implicit_tls,
+            # Never hand the password to a server that offers no encryption;
+            # an account without login (local Mailpit) may stay plain.
+            start_tls=None if implicit_tls or not account.password else True,
+            timeout=SEND_TIMEOUT_SECONDS,
         )
-    except (aiosmtplib.SMTPException, OSError) as exc:
+    except (aiosmtplib.SMTPException, OSError, ValueError) as exc:
+        # The reason for the organizer, without the recipient's address.
+        code = getattr(exc, "code", None)
+        logger.warning(
+            "mail via %s:%s could not be sent: %s%s",
+            account.host, account.port, type(exc).__name__,
+            f" (SMTP {code})" if code else "",
+        )
         raise RuntimeError("mail could not be sent") from exc
 
 
@@ -155,4 +180,9 @@ async def send_waitlisted(
 def _decrypt_password(password_enc: str | None) -> str | None:
     if not password_enc:
         return None
-    return decrypt_secret(password_enc)
+    try:
+        return decrypt_secret(password_enc)
+    except ValueError as exc:
+        # COBS_SECRET_KEY changed since the password was stored.
+        logger.warning("stored mail password cannot be decrypted; save it again")
+        raise RuntimeError("mail password cannot be decrypted") from exc

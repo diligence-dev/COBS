@@ -2,7 +2,13 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from cobs.models.tournament import TournamentStatus
 from cobs.schemas.common import PersonName, TournamentName, blank_to_none
@@ -12,7 +18,14 @@ MaxRounds = Annotated[int, Field(ge=1, le=10)]
 SignupQuestionText = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=200)
 ]
+SignupQuestionHelp = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=2000)
+]
 SignupQuestionKind = Literal["text", "email", "checkboxes"]
+MAX_SIGNUP_QUESTIONS = 50
+MAX_SIGNUP_OPTIONS = 50
+MAX_SIGNUP_ANSWERS = 50
+MAX_SIGNUP_ANSWER_LENGTH = 2000
 
 
 class TournamentCreate(BaseModel):
@@ -139,11 +152,21 @@ class TournamentCubeResponse(BaseModel):
 
 class SignupAnswerInput(BaseModel):
     question_id: uuid.UUID
-    text: str
+    # Text and email answers; ignored for checkbox questions.
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=MAX_SIGNUP_ANSWER_LENGTH)
+    ] = ""
+    # Checkbox answers: indexes into the question's options.
+    options: Annotated[list[int], Field(max_length=MAX_SIGNUP_OPTIONS)] | None = None
+
+
+SignupAnswers = Annotated[
+    list[SignupAnswerInput], Field(max_length=MAX_SIGNUP_ANSWERS)
+]
 
 
 class AnswersBody(BaseModel):
-    answers: list[SignupAnswerInput] = []
+    answers: SignupAnswers = []
 
 
 class JoinAccount(BaseModel):
@@ -168,7 +191,7 @@ class JoinCheckRequest(JoinAccount):
 
 
 class JoinTournamentRequest(JoinAccount):
-    answers: list[SignupAnswerInput] = []
+    answers: SignupAnswers = []
     email: str | None = None
 
 
@@ -177,19 +200,59 @@ class JoinByCodeRequest(AnswersBody):
     email: str | None = None
 
 
+class JoinCheckResponse(BaseModel):
+    """A join would succeed; True if the user already is a player."""
+
+    already_joined: bool
+
+
 class SignupQuestionOption(BaseModel):
     de: str
     en: str
 
 
+class SignupQuestionOptionInput(BaseModel):
+    """An option as the admin sends it; SignupQuestionOption stays lenient for reads."""
+
+    # Blank options are checked by the question: only checkbox questions keep them.
+    de: SignupQuestionText = ""
+    en: SignupQuestionText = ""
+
+    @property
+    def label(self) -> str:
+        # The stored answer text of a checkbox option.
+        return self.en or self.de
+
+
 class SignupQuestionInput(BaseModel):
+    # Set for a question that already exists; it keeps its id and answers.
+    id: uuid.UUID | None = None
     kind: SignupQuestionKind = "text"
     text_de: SignupQuestionText
     text_en: SignupQuestionText
-    help_de: str = ""
-    help_en: str = ""
+    help_de: SignupQuestionHelp = ""
+    help_en: SignupQuestionHelp = ""
     required: bool = True
-    options: list[SignupQuestionOption] = []
+    options: Annotated[
+        list[SignupQuestionOptionInput], Field(max_length=MAX_SIGNUP_OPTIONS)
+    ] = []
+
+    @model_validator(mode="after")
+    def answerable(self) -> "SignupQuestionInput":
+        # A question nobody can answer would block every signup.
+        if not self.text_de and not self.text_en:
+            raise ValueError("Frage braucht einen Text")
+        if self.kind != "checkboxes":
+            self.options = []
+            return self
+        if not self.options:
+            raise ValueError("Auswahlfrage braucht mindestens eine Option")
+        if any(not option.label for option in self.options):
+            raise ValueError("Option braucht einen Text")
+        labels = [option.label for option in self.options]
+        if len(labels) != len(set(labels)):
+            raise ValueError("Optionen müssen sich unterscheiden")
+        return self
 
 
 class SignupQuestionResponse(BaseModel):
@@ -206,7 +269,18 @@ class SignupQuestionResponse(BaseModel):
 
 
 class SignupQuestionsUpdate(BaseModel):
-    questions: list[SignupQuestionInput]
+    questions: Annotated[
+        list[SignupQuestionInput], Field(max_length=MAX_SIGNUP_QUESTIONS)
+    ]
+    # Questions left out that already have answers are only deleted when this is set.
+    delete_answered: bool = False
+
+    @model_validator(mode="after")
+    def no_duplicate_ids(self) -> "SignupQuestionsUpdate":
+        ids = [question.id for question in self.questions if question.id is not None]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Frage doppelt gesendet")
+        return self
 
 
 class JoinQuestions(BaseModel):

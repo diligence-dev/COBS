@@ -193,7 +193,22 @@ describe("apiFetch", () => {
     expect(nav.reload).not.toHaveBeenCalled();
   });
 
-  it.each(["/join-links/tok1/me", "/join-links/tok1/account/x", "/x/join-links/tok1/account"])(
+  it("treats a 401 from the join link account check as wrong input", async () => {
+    const nav = spyNavigation();
+    window.history.pushState({}, "", "/tournament/t1");
+    localStorage.setItem("token", "still-valid");
+    stubFetch(jsonResponse({ detail: "Invalid password" }, 401));
+    const err = await apiFetch("/join-links/tok1/account/check", { method: "POST" }).catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(401);
+    expect(localStorage.getItem("token")).toBe("still-valid");
+    expect(nav.assign).not.toHaveBeenCalled();
+    expect(nav.reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "/join-links/tok1/me", "/join-links/tok1/me/check", "/tournaments/join-by-code-check",
+    "/join-links/tok1/account/x", "/x/join-links/tok1/account", "/join-links/tok1/account/check/x",
+  ])(
     "401 on %s is still an expired session",
     async (path) => {
       const nav = spyNavigation();

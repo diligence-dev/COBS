@@ -348,11 +348,7 @@ async function enterTwoOne() {
   const view = renderPage();
   await user.click(await screen.findByRole("button", { name: de.match.report }));
   const dialog = await screen.findByRole("dialog");
-  const plusMine = within(dialog).getByRole("button", { name: `${de.matchReport.myWins} erhöhen` });
-  await user.click(plusMine);
-  await user.click(plusMine);
-  await user.click(within(dialog).getByRole("button", { name: `${de.matchReport.opponentWins} erhöhen` }));
-  await user.click(within(dialog).getByRole("button", { name: de.matchReport.next }));
+  await user.click(within(dialog).getByRole("button", { name: "2 : 1" }));
   return { ...view, user, dialog, confirm: within(dialog).getByRole("button", { name: de.matchReport.confirm }) };
 }
 

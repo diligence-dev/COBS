@@ -81,7 +81,7 @@ async def test_failed_send_leaves_no_row(client, db_session, monkeypatch):
     assert (await db_session.execute(select(PendingSignup))).scalars().all() == []
 
 
-async def test_real_player_name_is_409_when_staging(client, db_session, monkeypatch):
+async def test_real_player_name_with_wrong_password_is_401_when_staging(client, db_session, monkeypatch):
     ah = await admin_headers(client)
     tid, token = await make_mail_tournament(client, ah)
     mail = fake_mail(monkeypatch)
@@ -104,8 +104,9 @@ async def test_real_player_name_is_409_when_staging(client, db_session, monkeypa
     r = await client.post(f"/join-links/{token}/account", json={
         "username": "Anna", "password": "other-pw-123",
         "first_name": "A", "last_name": "B", "email": "other@example.com"})
-    assert r.status_code == 409
-    assert r.json()["detail"] == NAME_TAKEN_IN_TOURNAMENT
+    # The password is checked before anything else is said about the name.
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid password"
     assert len(mail["confirmations"]) == 0
 
 
@@ -418,6 +419,20 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         headers=ah,
         json={"port": 587, "address": "other@example.com", "host": "smtp.example.org"},
     )
+    # The stored password is never sent to another server or address.
+    assert changed.status_code == 422, changed.text
+    assert changed.json()["detail"].startswith("password:")
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_password_enc == enc
+
+    changed = await client.put(
+        f"/tournaments/{tid}/mail-settings",
+        headers=ah,
+        json={"port": 587, "address": "other@example.com", "host": "smtp.example.org",
+              "password": "new-pw"},
+    )
     assert changed.status_code == 200, changed.text
     assert changed.json() == {
         "port": 587,
@@ -430,7 +445,7 @@ async def test_mail_settings_roundtrip_keeps_password_secret(client):
         assert stored.mail_host == "smtp.example.org"
         assert stored.mail_username == "other@example.com"
         assert stored.mail_port == 587
-        assert stored.mail_password_enc == enc
+        assert decrypt_secret(stored.mail_password_enc) == "new-pw"
 
 
 async def test_mail_settings_trim_address_and_host(client):

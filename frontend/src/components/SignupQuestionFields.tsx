@@ -3,8 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { SignupAnswerInput, SignupQuestion } from "../api/types";
 import { localizedQuestion } from "../utils/signupQuestions";
 
-/** The answers typed so far, keyed by question id. */
+/** The answers typed so far, keyed by question id; a checkbox question holds the
+ * indexes of its checked options as text ("0", "2"). */
 export type SignupAnswers = Record<string, string | string[]>;
+
+// The server's limits, so nobody types past them into a raw rejection.
+const MAX_TEXT_LENGTH = 2000;
+const MAX_EMAIL_LENGTH = 254;
 
 /** One field per signup question; nothing when there are none. */
 export function SignupQuestionFields({
@@ -60,7 +65,7 @@ function SignupQuestionField({
       >
         <Stack gap="xs" mt="xs">
           {options.map((label, index) => (
-            <Checkbox key={index} value={question.options[index].en} label={label} />
+            <Checkbox key={index} value={String(index)} label={label} />
           ))}
         </Stack>
       </Checkbox.Group>
@@ -74,6 +79,7 @@ function SignupQuestionField({
       required={question.required}
       error={error}
       type={question.kind === "email" ? "email" : "text"}
+      maxLength={question.kind === "email" ? MAX_EMAIL_LENGTH : MAX_TEXT_LENGTH}
       value={(answers[question.id] as string | undefined) ?? ""}
       onChange={(e) => onChange({ ...answers, [question.id]: e.target.value })}
     />
@@ -82,8 +88,8 @@ function SignupQuestionField({
 
 /** The typed answers as the request body expects them. */
 export function toSignupAnswers(answers: SignupAnswers): SignupAnswerInput[] {
-  return Object.entries(answers).map(([question_id, answer]) => ({
-    question_id,
-    text: Array.isArray(answer) ? answer.join(", ") : answer,
-  }));
+  return Object.entries(answers).map(([question_id, answer]) =>
+    Array.isArray(answer)
+      ? { question_id, text: "", options: answer.map(Number).sort((a, b) => a - b) }
+      : { question_id, text: answer });
 }

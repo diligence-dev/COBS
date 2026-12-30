@@ -54,6 +54,7 @@
     "questionsHint": "Please answer the tournament's questions; you join after submitting them.",
     "answersMissing": "Please answer: {{questions}}",
     "answerRequired": "Please answer",
+    "emailInvalid": "Please enter a valid email address",
     "joinFailed": "Join failed",
     "username": "Username",
     "password": "Password",
@@ -67,15 +68,17 @@
     "pendingTitle": "Confirm mail",
     "pendingSent": "We sent a mail to {{email}}, please follow the instructions in it.",
     "pendingSpam": "No mail arrived after 10min? Check spam.",
-    "pendingWrongMail": "Is {{email}} correct? If not, submit the form again with the same name and password, this will overwrite everything incl. mail address.",
+    "pendingWrongMail": "Is {{email}} correct? If not, change your details and submit them again; this overwrites everything incl. the mail address.",
     "pendingResendHint": "You just want the same mail again? Alright, same mail, here we go!",
     "pendingResend": "Send confirmation mail again",
+    "pendingEdit": "Change details",
     "confirmTitle": "Confirm signup",
     "confirmButton": "Confirm now",
     "confirmDone": "You are registered!",
-    "confirmInvalid": "This link is invalid or has expired.",
+    "confirmInvalid": "This link is invalid, has expired or was already used. If you already confirmed, just log in.",
     "confirmReplaced": "This link was replaced. Use the most recent mail.",
-    "confirmClosed": "Registration is closed."
+    "confirmClosed": "Registration is closed.",
+    "confirmNameTaken": "This name exists by now. If it is your account, sign up again with its password, otherwise with another name."
   },
   "joinLink": {
     "invalid": "This link is invalid. Ask the organizer for the current link.",
@@ -149,12 +152,18 @@
     "confirm": "Confirm",
     "back": "Back",
     "areYouSure": "Are you sure?",
-    "increase": "Increase {{label}}",
-    "decrease": "Decrease {{label}}",
+    "iWin": "I win",
+    "draw": "Draw",
     "failed": "Could not report the result",
     "refreshFailed": "Result reported, but the view could not be updated: {{error}}",
     "timeout": "No answer from the server. It is not certain whether your result arrived. Check the match before reporting again.",
     "notSent": "Nothing was sent: you are no longer listed in this match. Reload the page."
+  },
+  "scorePicker": {
+    "other": "Other result",
+    "wins": "{{player}} wins",
+    "increase": "Increase {{label}}",
+    "decrease": "Decrease {{label}}"
   },
   "hub": {
     "waitingForAdmin": "Waiting for Admin",
@@ -349,6 +358,15 @@
     "deleteSignupQuestionOption": "Delete option",
     "addSignupQuestion": "Add question",
     "saveSignupQuestionsFailed": "Could not save the signup questions",
+    "signupQuestionsDeleteHint": "Deleting a question also deletes its answers. Text, type and options can be changed without losing answers.",
+    "signupQuestionsDeleteConfirmTitle": "Delete questions?",
+    "signupQuestionsDeleteConfirmText": "Removing these questions also deletes all answers to them. This cannot be undone.",
+    "signupQuestionProblem": {
+      "noText": "The question needs a text in at least one language.",
+      "noOptions": "A checkbox question needs at least one option.",
+      "emptyOption": "Every option needs a text in at least one language.",
+      "duplicateOption": "Two options are the same."
+    },
     "signupAnswers": "Signup answers",
     "showAnswers": "Answers",
     "exportCsv": "Export CSV",
@@ -720,7 +738,10 @@
       "lastSysadmin": "There must be at least one sysadmin.",
       "guestNoRole": "Guests cannot be given a role.",
       "guestNoCube": "Guests cannot own cubes.",
-      "signupAnswersMissing": "Please answer all signup questions."
+      "signupAnswersMissing": "Please answer all signup questions.",
+      "signupEmailInvalid": "Please enter a valid email address.",
+      "signupOptionInvalid": "Invalid selection.",
+      "signupQuestionAnswered": "A question with answers would be deleted. Please reload the page and try again."
     },
     "validation": {
       "minLength_one": "at least {{count}} character",

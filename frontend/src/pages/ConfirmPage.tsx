@@ -33,6 +33,8 @@ export function ConfirmPage() {
         setMessage(t("join.confirmInvalid"));
       } else if (err instanceof ApiError && err.status === 400) {
         setMessage(t("join.confirmClosed"));
+      } else if (err instanceof ApiError && err.status === 409) {
+        setMessage(t("join.confirmNameTaken"));
       } else {
         setMessage(t("errors.unknown"));
       }

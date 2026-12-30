@@ -67,3 +67,6 @@ caddy-sites/*.caddy
 # Superpowers-Pläne und -Specs bleiben lokal
 docs/superpowers/
 .tmp
+
+# Zertifikat und CA-Liste für das Mailpit der Testinstanz
+/mailpit/

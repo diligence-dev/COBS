@@ -5,7 +5,7 @@ const API_BASE = "/api";
 /** Paths where a 401 means "wrong input", not "session expired". */
 function isAuthInputPath(path: string): boolean {
   return path === "/auth/login" || path === "/tournaments/join" || path === "/tournaments/join-check"
-    || /^\/join-links\/[^/]+\/account$/.test(path)
+    || /^\/join-links\/[^/]+\/account(\/check)?$/.test(path)
     || /^\/signup-confirmations\//.test(path);
 }
 

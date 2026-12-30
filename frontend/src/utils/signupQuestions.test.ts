@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SignupQuestion } from "../api/types";
-import { localizedQuestion, missingRequired, pick } from "./signupQuestions";
+import { invalidEmails, localizedQuestion, missingRequired, pick, questionProblem } from "./signupQuestions";
 
 const question: SignupQuestion = {
   id: "q1",
@@ -71,7 +71,50 @@ describe("missingRequired", () => {
 
   it("ignores answered and optional questions", () => {
     expect(missingRequired([text], { t: "Burn" })).toEqual([]);
-    expect(missingRequired([question], { q1: ["Modern"] })).toEqual([]);
+    expect(missingRequired([question], { q1: ["0"] })).toEqual([]);
     expect(missingRequired([{ ...text, required: false }], {})).toEqual([]);
+  });
+});
+
+describe("questionProblem", () => {
+  const { id: _id, ...draft } = question;
+
+  it("questionProblem names what makes a question unanswerable", () => {
+    expect(questionProblem({ ...draft, text_de: " ", text_en: "" })).toBe("noText");
+    expect(questionProblem({ ...draft, options: [] })).toBe("noOptions");
+    expect(questionProblem({ ...draft, options: [{ de: " ", en: "" }] })).toBe("emptyOption");
+    expect(questionProblem({ ...draft, options: [{ de: "Ja", en: "" }, { de: "", en: "Ja" }] }))
+      .toBe("duplicateOption");
+    expect(questionProblem({ ...draft, text_en: "", options: [{ de: "Ja", en: "" }] })).toBeNull();
+    expect(questionProblem({ ...draft, kind: "text", options: [{ de: "", en: "" }] })).toBeNull();
+  });
+
+  it("checks the text first and compares options by case", () => {
+    expect(questionProblem({ ...draft, text_de: "", text_en: "", options: [] })).toBe("noText");
+    expect(questionProblem({ ...draft, options: [{ de: "", en: "Ja" }, { de: "", en: "ja" }] })).toBeNull();
+  });
+});
+
+describe("invalidEmails", () => {
+  const email: SignupQuestion = { ...question, id: "e", kind: "email", required: false, options: [] };
+  const text: SignupQuestion = { ...question, id: "t", kind: "text", options: [] };
+
+  it("invalidEmails finds malformed addresses and skips empty ones", () => {
+    expect(invalidEmails([email], { e: "max@" })).toEqual([email]);
+    expect(invalidEmails([email], { e: "max@example" })).toEqual([email]);
+    expect(invalidEmails([email], { e: "max mustermann@example.org" })).toEqual([email]);
+    expect(invalidEmails([email], { e: "" })).toEqual([]);
+    expect(invalidEmails([email], {})).toEqual([]);
+    expect(invalidEmails([email], { e: "max@example.org" })).toEqual([]);
+  });
+
+  it("checks the trimmed answer, as the server does", () => {
+    expect(invalidEmails([email], { e: " max@example.org " })).toEqual([]);
+    expect(invalidEmails([email], { e: "  " })).toEqual([]);
+    expect(invalidEmails([email], { e: "max @example.org" })).toEqual([email]);
+  });
+
+  it("checks only e-mail questions", () => {
+    expect(invalidEmails([text], { t: "max@" })).toEqual([]);
   });
 });

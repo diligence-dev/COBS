@@ -33,3 +33,15 @@ def test_public_base_url_explicit_override_wins():
         ).public_base_url
         == "http://localhost:3001"
     )
+
+
+def test_placeholder_secret_key_is_refused_for_a_real_domain():
+    import pytest
+
+    from cobs.config import Settings, check_secret_key
+
+    check_secret_key(Settings(secret_key="change-me-secret-key"))  # local: no domain
+    check_secret_key(Settings(secret_key="a-real-random-value", domain="cobs.example.org"))
+    for placeholder in ("change-me-secret-key", "change-me-random-secret-at-least-32-chars"):
+        with pytest.raises(RuntimeError, match="COBS_SECRET_KEY"):
+            check_secret_key(Settings(secret_key=placeholder, domain="cobs.example.org"))

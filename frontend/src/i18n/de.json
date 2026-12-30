@@ -54,6 +54,7 @@
     "questionsHint": "Bitte beantworte die Fragen des Turniers; erst danach trittst du bei.",
     "answersMissing": "Bitte beantworte noch: {{questions}}",
     "answerRequired": "Bitte beantworten",
+    "emailInvalid": "Bitte eine gültige E-Mail-Adresse angeben",
     "joinFailed": "Beitreten fehlgeschlagen",
     "username": "Username",
     "password": "Password",
@@ -62,20 +63,22 @@
     "alreadyHaveAccount": "Schon einen Account?",
     "loginLink": "Login",
     "emailLabel": "Mailadresse",
-    "emailHint": "Darüber erreichst du die Turnierleitung. Änderungen hier brauchen eine neue Bestätigung.",
+    "emailHint": "Darüber erreicht dich die Turnierleitung. Änderungen hier brauchen eine neue Bestätigung.",
     "confirmMailFailed": "Die Mail konnte nicht verschickt werden. Deine Anmeldung wurde nicht gespeichert.",
     "pendingTitle": "Mail bestätigen",
     "pendingSent": "Wir haben eine Mail an {{email}} geschickt, bitte folge den Anweisungen darin.",
     "pendingSpam": "Nach 10min ist keine Mail angekommen? Schau mal im Spam.",
-    "pendingWrongMail": "Stimmt {{email}}? Wenn nicht, schick das Formular nochmal mit gleichem Namen und Passwort, das überschreibt alles, inkl. Mailadresse.",
+    "pendingWrongMail": "Stimmt {{email}}? Wenn nicht, ändere deine Angaben und schick sie nochmal ab; das überschreibt alles, inkl. Mailadresse.",
     "pendingResendHint": "Du willst einfach die gleiche Mail nochmal? Alles klar, die gleiche Mail, und los!",
     "pendingResend": "Bestätigungsmail erneut senden",
+    "pendingEdit": "Angaben ändern",
     "confirmTitle": "Anmeldung bestätigen",
     "confirmButton": "Jetzt bestätigen",
     "confirmDone": "Du bist angemeldet!",
-    "confirmInvalid": "Dieser Link ist ungültig oder abgelaufen.",
+    "confirmInvalid": "Dieser Link ist ungültig, abgelaufen oder schon eingelöst. Hast du schon bestätigt, dann logg dich einfach ein.",
     "confirmReplaced": "Dieser Link wurde ersetzt. Nimm die neueste Mail.",
-    "confirmClosed": "Die Anmeldung ist geschlossen."
+    "confirmClosed": "Die Anmeldung ist geschlossen.",
+    "confirmNameTaken": "Diesen Namen gibt es inzwischen schon. Ist es dein Account, melde dich mit seinem Passwort neu an, sonst mit einem anderen Namen."
   },
   "joinLink": {
     "invalid": "Dieser Link ist ungültig. Frag den Turnierleiter nach dem aktuellen Link.",
@@ -149,12 +152,18 @@
     "confirm": "Bestätigen",
     "back": "Zurück",
     "areYouSure": "Bist du sicher?",
-    "increase": "{{label}} erhöhen",
-    "decrease": "{{label}} verringern",
+    "iWin": "Ich gewinne",
+    "draw": "Unentschieden",
     "failed": "Ergebnis konnte nicht gemeldet werden",
     "refreshFailed": "Ergebnis gemeldet, aber die Ansicht konnte nicht aktualisiert werden: {{error}}",
     "timeout": "Keine Antwort vom Server. Es ist nicht sicher, ob dein Ergebnis angekommen ist. Prüf den Stand des Matches, bevor du erneut meldest.",
     "notSent": "Nichts gesendet: Du bist in diesem Match nicht mehr eingetragen. Lade die Seite neu."
+  },
+  "scorePicker": {
+    "other": "Anderes Ergebnis",
+    "wins": "{{player}} gewinnt",
+    "increase": "{{label}} erhöhen",
+    "decrease": "{{label}} verringern"
   },
   "hub": {
     "waitingForAdmin": "Warte auf Admin",
@@ -349,6 +358,15 @@
     "deleteSignupQuestionOption": "Option löschen",
     "addSignupQuestion": "Frage hinzufügen",
     "saveSignupQuestionsFailed": "Anmeldefragen konnten nicht gespeichert werden",
+    "signupQuestionsDeleteHint": "Wer eine Frage löscht, löscht auch die Antworten darauf. Text, Typ und Optionen lassen sich ändern, ohne dass Antworten verloren gehen.",
+    "signupQuestionsDeleteConfirmTitle": "Fragen löschen?",
+    "signupQuestionsDeleteConfirmText": "Mit den entfernten Fragen werden auch alle Antworten darauf gelöscht. Das lässt sich nicht rückgängig machen.",
+    "signupQuestionProblem": {
+      "noText": "Die Frage braucht einen Text in mindestens einer Sprache.",
+      "noOptions": "Eine Auswahlfrage braucht mindestens eine Option.",
+      "emptyOption": "Jede Option braucht einen Text in mindestens einer Sprache.",
+      "duplicateOption": "Zwei Optionen sind gleich."
+    },
     "signupAnswers": "Anmeldeantworten",
     "showAnswers": "Antworten",
     "exportCsv": "CSV exportieren",
@@ -720,7 +738,10 @@
       "lastSysadmin": "Es muss mindestens einen Sysadmin geben.",
       "guestNoRole": "Gäste können keine Rolle bekommen.",
       "guestNoCube": "Gäste können keine Cubes besitzen.",
-      "signupAnswersMissing": "Bitte alle Anmeldefragen beantworten."
+      "signupAnswersMissing": "Bitte alle Anmeldefragen beantworten.",
+      "signupEmailInvalid": "Bitte eine gültige E-Mail-Adresse angeben.",
+      "signupOptionInvalid": "Ungültige Auswahl.",
+      "signupQuestionAnswered": "Eine Frage mit Antworten würde gelöscht. Bitte die Seite neu laden und es erneut versuchen."
     },
     "validation": {
       "minLength_one": "mindestens {{count}} Zeichen",

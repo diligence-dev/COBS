@@ -2,17 +2,22 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cobs.auth.jwt import hash_password, verify_password
 from cobs.logic import mail, waitlist
 from cobs.logic.players import (
     NAME_TAKEN_IN_TOURNAMENT,
+    REGISTRATION_CLOSED,
+    find_player,
     name_taken_in_tournament,
+    registration_open,
     signup_questions,
-    validate_answers,
 )
+from cobs.logic.signup import answer_texts
 from cobs.logic.signup_links import (
+    is_mail_address,
     normalize_email,
     pending_id_from_token,
     signup_token,
@@ -58,6 +63,26 @@ def confirmed_with(user: User | None, email: str | None) -> bool:
     return normalize_email(user.email or "") == normalize_email(email or "")
 
 
+async def needs_confirmation(
+    db: AsyncSession, tournament: Tournament, user: User | None, email: str | None
+) -> bool:
+    """Whether this join has to be staged rather than applied immediately.
+
+    That is the case when a confirmation mail is needed or the event is full
+    and the signup belongs on the waiting list. `user` is the account whose
+    password or session was already checked, None for a name without an
+    account. A player of the tournament never confirms or queues again:
+    joining stays idempotent for them, whatever address they send.
+    """
+    if user is not None and await find_player(db, tournament.id, user.id) is not None:
+        return False
+    if not tournament.require_email:
+        return False
+    if not confirmed_with(user, email):
+        return True
+    return not await waitlist.seat_free(db, tournament)
+
+
 async def start_pending(
     db: AsyncSession,
     tournament: Tournament,
@@ -76,6 +101,11 @@ async def start_pending(
     caller passes its password instead. Only flushes; the caller commits. On
     mail failure the transaction is rolled back and nothing is left behind.
     """
+    # Confirming needs an open registration, so a mail sent now could never
+    # be used.
+    if not await registration_open(db, tournament):
+        raise HTTPException(status_code=400, detail=REGISTRATION_CLOSED)
+
     # Harmless superset: the spec only requires expiring this event's rows.
     await delete_expired(db)
 
@@ -109,16 +139,16 @@ async def start_pending(
             raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
     normalized_email = normalize_email(email or "")
-    if "@" not in normalized_email:
+    if not is_mail_address(normalized_email):
         raise HTTPException(
             status_code=422, detail="email: Bitte Mailadresse angeben"
         )
 
     questions = await signup_questions(db, tournament.id)
-    validated = validate_answers(questions, answers)
+    # Checked now, stored as text: confirming replays them without a second check.
     serialized = [
-        {"question_id": str(answer.question_id), "text": answer.text}
-        for answer in validated
+        {"question_id": str(question_id), "text": text}
+        for question_id, text in answer_texts(questions, answers).items()
     ]
 
     tournament = await db.scalar(
@@ -150,7 +180,12 @@ async def start_pending(
     row.email = normalized_email
     row.answers = serialized
 
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Someone staged the same name a moment earlier.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
 
     try:
         if row.state == WAITLISTED:

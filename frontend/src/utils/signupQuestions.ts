@@ -26,3 +26,42 @@ export function missingRequired(
     return Array.isArray(answer) ? answer.length === 0 : !answer?.trim();
   });
 }
+
+/** The same pattern the server checks e-mail answers against. */
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** True for exactly one plausible mail address, as the server accepts it. */
+export function isMailAddress(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length <= 254 && !trimmed.includes(",") && EMAIL_PATTERN.test(trimmed);
+}
+
+/** The e-mail questions whose answer is filled in but not an address, in the order they are shown. */
+export function invalidEmails(
+  questions: SignupQuestion[],
+  answers: Record<string, string | string[] | undefined>,
+): SignupQuestion[] {
+  return questions.filter((question) => {
+    if (question.kind !== "email") return false;
+    const answer = answers[question.id];
+    // Trimmed, as the server checks it; only spaces count as empty.
+    if (typeof answer !== "string") return false;
+    const trimmed = answer.trim();
+    return trimmed !== "" && !EMAIL_PATTERN.test(trimmed);
+  });
+}
+
+/** Why nobody could answer a question, in the order the server checks it. */
+export type QuestionProblem = "noText" | "noOptions" | "emptyOption" | "duplicateOption";
+
+/** The first reason the server would reject this question, or null; options count only for checkboxes. */
+export function questionProblem(question: Omit<SignupQuestion, "id">): QuestionProblem | null {
+  if (!question.text_de.trim() && !question.text_en.trim()) return "noText";
+  if (question.kind !== "checkboxes") return null;
+  if (question.options.length === 0) return "noOptions";
+  // Same label as the server stores: English when it has text, else German.
+  const labels = question.options.map((option) => option.en.trim() || option.de.trim());
+  if (labels.some((label) => !label)) return "emptyOption";
+  if (new Set(labels).size !== labels.length) return "duplicateOption";
+  return null;
+}

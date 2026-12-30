@@ -190,7 +190,7 @@ describe("JoinLinkPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
-    expect(postBody("/join-links/tok1/me")).toEqual({ answers: [], email: "" });
+    expect(postBody("/join-links/tok1/me")).toEqual({ answers: [] });
     expect(setToken).not.toHaveBeenCalled();
     // An account does not get the guest name field.
     expect(screen.queryByLabelText("Dein Name", { exact: false })).toBeNull();
@@ -267,7 +267,7 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: " Chris ", password: "geheim123", answers: [], email: "",
+      username: " Chris ", password: "geheim123", answers: [],
     });
     expect(setToken).toHaveBeenCalledWith("acc-tok");
   });
@@ -291,7 +291,7 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: "Neu", password: "geheim123", answers: [], email: "",
+      username: "Neu", password: "geheim123", answers: [],
       first_name: "Erika", last_name: "Muster",
     });
   });
@@ -316,6 +316,7 @@ describe("JoinLinkPage", () => {
 
   it("asks the signup questions in a second step and sends the guest answers", async () => {
     info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/guests/check"] = { already_joined: false };
     posts["/join-links/tok1/guests"] = { access_token: "guest-tok", user_id: "g1" };
     renderPage();
 
@@ -338,6 +339,7 @@ describe("JoinLinkPage", () => {
 
   it("asks the signup questions in a second step and sends the account answers", async () => {
     info = { ...casualInfo, is_casual: false, guests: [], signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/account/check"] = { already_joined: false };
     posts["/join-links/tok1/account"] = { access_token: "acc-tok", user_id: "u1" };
     renderPage();
 
@@ -353,13 +355,14 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/account")).toEqual({
-      username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }], email: "",
+      username: "Neu", password: "geheim123", answers: [{ question_id: "q1", text: "Burn" }],
     });
   });
 
   it("shows the staging screen on a 202 and resends the account join", async () => {
     info = { ...casualInfo, is_casual: false, guests: [], email_required: true };
     const pending = { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
+    posts["/join-links/tok1/account/check"] = { already_joined: false };
     posts["/join-links/tok1/account"] = pending;
     renderPage();
 
@@ -367,7 +370,7 @@ describe("JoinLinkPage", () => {
     await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
     await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
 
-    const email = await screen.findByLabelText(de.join.emailLabel);
+    const email = await screen.findByLabelText(de.join.emailLabel, { exact: false });
     expect(email).toHaveValue("");
     await userEvent.type(email, "anna@example.com");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
@@ -392,6 +395,7 @@ describe("JoinLinkPage", () => {
   it("asks the signup questions in a second step to a signed-in account", async () => {
     authUser = makeAuthUser({ id: "u1", username: "Chris" });
     info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/me/check"] = { already_joined: false };
     posts["/join-links/tok1/me"] = { tournament_id: "t1" };
     renderPage();
 
@@ -405,12 +409,13 @@ describe("JoinLinkPage", () => {
 
     expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
     expect(postBody("/join-links/tok1/me")).toEqual({
-      answers: [{ question_id: "q1", text: "Burn" }], email: "",
+      answers: [{ question_id: "q1", text: "Burn" }],
     });
   });
 
   it("names an unanswered question and does not join", async () => {
     info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/guests/check"] = { already_joined: false };
     posts["/join-links/tok1/guests"] = { access_token: "guest-tok" };
     renderPage();
 
@@ -428,6 +433,7 @@ describe("JoinLinkPage", () => {
 
   it("goes back from the questions to the identity form with the typed values", async () => {
     info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/guests/check"] = { already_joined: false };
     renderPage();
 
     await userEvent.type(await screen.findByLabelText("Dein Name", { exact: false }), "Anna");
@@ -438,5 +444,105 @@ describe("JoinLinkPage", () => {
 
     expect(screen.getByLabelText("Dein Name", { exact: false })).toHaveValue("Anna");
     expect(screen.queryByLabelText("Womit spielst du?", { exact: false })).toBeNull();
+  });
+  it("guest name taken shows on the name form, not after the questions", async () => {
+    info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/guests/check"] = new ApiError(409, "Name ist in diesem Turnier schon vergeben");
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText("Dein Name", { exact: false }), "anna");
+    await userEvent.click(screen.getByRole("button", { name: "Als Gast mitspielen" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(de.errors.server.nameTakenInTournament);
+    expect(postBody("/join-links/tok1/guests/check")).toEqual({ username: "anna" });
+    expect(screen.getByLabelText("Dein Name", { exact: false })).toHaveValue("anna");
+    expect(screen.queryByLabelText("Womit spielst du?", { exact: false })).toBeNull();
+    expect(mockFetch.mock.calls.some(([path]) => path === "/join-links/tok1/guests")).toBe(false);
+    expect(setToken).not.toHaveBeenCalled();
+  });
+
+  it("one-tap join of a player who is already in skips the questions", async () => {
+    authUser = makeAuthUser({ id: "u1", username: "Chris" });
+    info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/me/check"] = { already_joined: true };
+    posts["/join-links/tok1/me"] = { tournament_id: "t1" };
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+    expect(postBody("/join-links/tok1/me/check")).toBeUndefined();
+    expect(postBody("/join-links/tok1/me")).toEqual({ answers: [] });
+    expect(setToken).not.toHaveBeenCalled();
+  });
+
+  it("shows a failed direct join after the check on the form", async () => {
+    authUser = makeAuthUser({ id: "u1", username: "Chris" });
+    info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/me/check"] = { already_joined: true };
+    posts["/join-links/tok1/me"] = new ApiError(400, "Anmeldung ist geschlossen");
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(de.errors.server.registrationClosed);
+    expect(screen.getByRole("button", { name: "Als Chris beitreten" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Womit spielst du?", { exact: false })).toBeNull();
+  });
+
+  it("account join checks first and then shows the questions", async () => {
+    info = { ...casualInfo, is_casual: false, guests: [], signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/account/check"] = { already_joined: false };
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText(de.join.username, { exact: false }), "Neu");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.type(screen.getByLabelText(de.profile.firstName, { exact: false }), "Erika");
+    await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
+
+    expect(await screen.findByLabelText("Womit spielst du?", { exact: false })).toBeInTheDocument();
+    expect(postBody("/join-links/tok1/account/check")).toEqual({
+      username: "Neu", password: "geheim123", first_name: "Erika",
+    });
+    expect(mockFetch.mock.calls.some(([path]) => path === "/join-links/tok1/account")).toBe(false);
+  });
+
+  it("account join of a player who is already in skips the questions", async () => {
+    info = { ...casualInfo, is_casual: false, guests: [], signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/account/check"] = { already_joined: true };
+    posts["/join-links/tok1/account"] = { access_token: "acc-tok", user_id: "u1" };
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText(de.join.username, { exact: false }), "Chris");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+    expect(postBody("/join-links/tok1/account")).toEqual({ username: "Chris", password: "geheim123", answers: [] });
+    expect(setToken).toHaveBeenCalledWith("acc-tok");
+  });
+
+  it("without questions no check is sent", async () => {
+    posts["/join-links/tok1/guests"] = { access_token: "guest-tok", user_id: "g1" };
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText("Dein Name", { exact: false }), "Bert");
+    await userEvent.click(screen.getByRole("button", { name: "Als Gast mitspielen" }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+    expect(mockFetch.mock.calls.filter(([, o]) => o?.method === "POST").map(([path]) => path))
+      .toEqual(["/join-links/tok1/guests"]);
+  });
+
+  it("lets a guest pick their name again without a check, even with questions", async () => {
+    info = { ...casualInfo, signup_questions: [signupQuestion] };
+    posts["/join-links/tok1/guests/tp1/session"] = { access_token: "again", user_id: "g1" };
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Anna" }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+    expect(mockFetch.mock.calls.filter(([, o]) => o?.method === "POST").map(([path]) => path))
+      .toEqual(["/join-links/tok1/guests/tp1/session"]);
   });
 });

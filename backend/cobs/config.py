@@ -37,4 +37,21 @@ class Settings(BaseSettings):
         return self
 
 
+# Values from the examples and the defaults: public, so worthless as a key.
+PLACEHOLDER_SECRET_KEYS = frozenset({
+    "change-me-secret-key",
+    "change-me-random-secret-at-least-32-chars",
+})
+
+
+def check_secret_key(current: Settings) -> None:
+    """Refuse to serve a real domain with a key anybody can read in the repo:
+    it signs confirmation links and encrypts the stored mail passwords."""
+    if current.domain and current.secret_key in PLACEHOLDER_SECRET_KEYS:
+        raise RuntimeError(
+            "COBS_SECRET_KEY is still a placeholder; set a random value before serving "
+            f"{current.domain}"
+        )
+
+
 settings = Settings()

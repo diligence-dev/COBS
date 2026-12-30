@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -10,6 +11,15 @@ from cobs.models.pending import PendingSignup
 
 def normalize_email(value: str) -> str:
     return value.strip().lower()
+
+
+_MAIL_ADDRESS = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+MAX_MAIL_ADDRESS_LENGTH = 254
+
+
+def is_mail_address(value: str) -> bool:
+    """Exactly one plausible address: no list, no display name, no whitespace."""
+    return len(value) <= MAX_MAIL_ADDRESS_LENGTH and bool(_MAIL_ADDRESS.match(value))
 
 
 def signup_token(pending_id: uuid.UUID, email: str) -> str:
@@ -29,7 +39,10 @@ def pending_id_from_token(token: str) -> uuid.UUID | None:
 
 
 def token_matches(token: str, pending: PendingSignup) -> bool:
-    return hmac.compare_digest(token, signup_token(pending.id, pending.email))
+    # Bytes: compare_digest refuses text with non-ASCII characters.
+    return hmac.compare_digest(
+        token.encode(), signup_token(pending.id, pending.email).encode()
+    )
 
 
 def is_expired(expires_at: datetime) -> bool:

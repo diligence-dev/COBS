@@ -51,16 +51,18 @@ beforeEach(() => {
 });
 
 describe("MailSettingsCard", () => {
-  it("prefills address, host and port, marks required fields and keeps the switch enabled", async () => {
-    const user = userEvent.setup();
+  it("starts empty with example placeholders, marks required fields and locks the switch", async () => {
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
     const address = await findLabel(de.adminTournament.mailAddress);
     const host = label(de.adminTournament.mailHost);
     const port = label(de.adminTournament.mailPort);
     const password = label(de.adminTournament.mailPassword);
-    expect(address).toHaveValue("username@example.com");
-    expect(host).toHaveValue("smtp.example.com");
+    // Examples are placeholders, never values that could be saved by accident.
+    expect(address).toHaveValue("");
+    expect(address).toHaveAttribute("placeholder", "turnier@example.com");
+    expect(host).toHaveValue("");
+    expect(host).toHaveAttribute("placeholder", "smtp.example.com");
     expect(port).toHaveValue("465");
     expect(screen.getByText(de.adminTournament.mailPortHint)).toBeInTheDocument();
     expect(address).toBeRequired();
@@ -69,10 +71,9 @@ describe("MailSettingsCard", () => {
     expect(password).toBeRequired();
 
     const toggle = screen.getByRole("switch", { name: de.adminTournament.mailRequire });
-    expect(toggle).toBeEnabled();
+    // Without an account the requirement cannot be switched on.
+    expect(toggle).toBeDisabled();
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
-    await user.click(toggle);
-    expect(toggle).toBeChecked();
   });
 
   it("keeps saved values and hides the incomplete hint", async () => {
@@ -97,10 +98,10 @@ describe("MailSettingsCard", () => {
     renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
 
     await waitFor(() => expect(label(de.adminTournament.mailAddress)).toHaveValue("other@example.com"));
-    expect(label(de.adminTournament.mailHost)).toHaveValue("smtp.example.com");
+    expect(label(de.adminTournament.mailHost)).toHaveValue("");
     expect(label(de.adminTournament.mailPort)).toHaveValue("465");
     expect(label(de.adminTournament.mailPassword)).not.toBeRequired();
-    expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
+    expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
   });
 
   it("shows the incomplete hint until address, host, port and password are valid", async () => {
@@ -120,7 +121,10 @@ describe("MailSettingsCard", () => {
     await user.type(address, "username@example.com");
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
     await user.type(password, "secret");
+    expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
+    await user.type(host, "smtp.example.com");
     expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: de.adminTournament.mailRequire })).toBeEnabled();
 
     await user.clear(host);
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
@@ -134,6 +138,37 @@ describe("MailSettingsCard", () => {
     expect(screen.getByText(de.adminTournament.mailRequireHint)).toBeInTheDocument();
     await user.type(port, "587");
     expect(screen.queryByText(de.adminTournament.mailRequireHint)).not.toBeInTheDocument();
+  });
+
+  it("switching the requirement on saves the account first, then the switch", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
+
+    await findLabel(de.adminTournament.mailAddress);
+    await waitFor(() => expect(label(de.adminTournament.mailPassword)).toBeRequired());
+    await user.type(label(de.adminTournament.mailAddress), "turnier@example.org");
+    await user.type(label(de.adminTournament.mailHost), "smtp.example.org");
+    await user.type(label(de.adminTournament.mailPassword), "secret");
+    await user.click(screen.getByRole("switch", { name: de.adminTournament.mailRequire }));
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    // The server refuses the requirement while no account is stored.
+    expect(writes().map(([call]) => call))
+      .toEqual(["PUT /tournaments/t1/mail-settings", "PATCH /tournaments/t1"]);
+    expect(writes()[1][1]).toEqual({ require_email: true, confirm_expiry_hours: 48, capacity: null });
+  });
+
+  it("without an account only the switch and the expiry are saved", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MailSettingsCard tournament={tournament} onRefetch={onRefetch} />);
+
+    await findLabel(de.adminTournament.mailAddress);
+    await waitFor(() => expect(label(de.adminTournament.mailPassword)).toBeRequired());
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(mockNotifySuccess).toHaveBeenCalledWith(de.adminTournament.mailSaved));
+    expect(writes().map(([call]) => call)).toEqual(["PATCH /tournaments/t1"]);
   });
 
   it("saves trimmed address and host with port and typed password, patch before put", async () => {

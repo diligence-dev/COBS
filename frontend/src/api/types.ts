@@ -47,6 +47,8 @@ export interface SignupQuestion {
 export interface SignupAnswerInput {
   question_id: string;
   text: string;
+  /** Checkbox questions only: the indexes of the checked options; `text` is ignored then. */
+  options?: number[];
 }
 
 /** GET /tournaments/{id}/signup-answers: one player's answers. */
@@ -106,6 +108,11 @@ export type AreaMember = Omit<UserSummary, "id"> & {
   user_id: string;
   role: AreaRoleType;
 };
+
+/** POST of a join check: the join would work; true when the user already plays, so no questions are needed. */
+export interface JoinCheck {
+  already_joined: boolean;
+}
 
 /** A guest on a join link's page, to find oneself again. */
 export interface JoinLinkGuest {

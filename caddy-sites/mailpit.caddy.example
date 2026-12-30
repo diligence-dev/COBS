@@ -1,0 +1,9 @@
+# Mailpit der Testinstanz (docker-compose.dev-mailpit.yml), mit Passwortschutz:
+# Die Oberfläche zeigt alle abgefangenen Mails samt Bestätigungslinks.
+# Hash erzeugen: docker exec cobs-caddy caddy hash-password --plaintext '<passwort>'
+mail.dev.cobs.example.com {
+    basic_auth {
+        cobs <hash>
+    }
+    reverse_proxy cobs-dev-mailpit:8025
+}

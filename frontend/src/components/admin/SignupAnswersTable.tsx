@@ -1,18 +1,16 @@
 import { Alert, Button, ScrollArea, Stack, Table } from "@mantine/core";
 import { IconDownload } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { useApi } from "../../hooks/useApi";
+import { useSignupAnswers } from "../../hooks/useSignupAnswers";
 import { csvBlob } from "../../utils/csv";
 import { downloadBlob } from "../../utils/download";
 import { pick } from "../../utils/signupQuestions";
-import type { PlayerSignupAnswers, TournamentDetail } from "../../api/types";
+import type { TournamentDetail } from "../../api/types";
 
 /** The signup answers as a matrix: players as rows, questions as columns. */
 export function SignupAnswersTable({ tournament }: { tournament: TournamentDetail }) {
   const { t, i18n } = useTranslation();
-  const { data, error } = useApi<PlayerSignupAnswers[]>(
-    `/tournaments/${tournament.id}/signup-answers`
-  );
+  const { data, error } = useSignupAnswers(tournament);
   const questions = tournament.signup_questions;
   const headers = questions.map((question) =>
     pick(question.text_de, question.text_en, i18n.language)

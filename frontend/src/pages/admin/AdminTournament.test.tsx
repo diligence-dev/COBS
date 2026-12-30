@@ -326,40 +326,140 @@ describe("AdminTournament", () => {
     // What the admin had open stays open.
     expect(draftControl(1)).toHaveAttribute("aria-expanded", "true");
   });
-  it("the resolve dialog does not accept more than 2 wins and cannot submit 2-2", async () => {
+  it("the resolve dialog cannot submit until a result is chosen, and never 2-2", async () => {
     drafts = [draft("d1", 1)];
     matches = { d1: [match("d1")] };
     const user = await openDraftsTab();
     await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
-    await user.click(screen.getByText("\u23F3"));
+    await user.click(screen.getByText("⏳"));
 
     const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
-    const p1 = within(dialog).getByLabelText("Siege max");
-    const p2 = within(dialog).getByLabelText("Siege eva");
     const submit = within(dialog).getByRole("button", { name: de.adminTournament.setResult });
+    // No result and no report: nothing is chosen, so nothing can be set by accident.
+    expect(submit).toBeDisabled();
+    expect(within(dialog).queryAllByRole("button", { pressed: true })).toHaveLength(0);
 
-    await user.clear(p1);
-    await user.type(p1, "3");
-    await user.tab();
-    expect(p1).toHaveValue("2");
+    await user.click(within(dialog).getByRole("button", { name: "2 : 1" }));
+    expect(submit).toBeEnabled();
 
-    await user.clear(p2);
-    await user.type(p2, "2");
-    await user.tab();
-    expect(p2).toHaveValue("2");
+    await user.click(within(dialog).getByRole("button", { name: de.scorePicker.other }));
+    await user.click(within(dialog).getByRole("button", { name: "Siege eva erhöhen" }));
     expect(submit).toBeDisabled();
     await user.click(submit);
     expect(calls("POST /tournaments/t1/drafts/d1/matches/m1/resolve")).toBe(0);
 
-    // 2-1 goes through; 0-0 stays possible for the admin as well.
-    await user.clear(p2);
-    await user.type(p2, "1");
+    await user.click(within(dialog).getByRole("button", { name: "Siege eva verringern" }));
     expect(submit).toBeEnabled();
-    await user.clear(p1);
-    await user.type(p1, "0");
-    await user.clear(p2);
-    await user.type(p2, "0");
-    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const bodies = mockFetch.mock.calls
+      .filter(([path, init]) => init?.method === "POST" && path === "/tournaments/t1/drafts/d1/matches/m1/resolve")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toEqual([{ player1_wins: 2, player2_wins: 1 }]);
+  });
+
+  it("the resolve dialog can set 0-0", async () => {
+    drafts = [draft("d1", 1)];
+    matches = { d1: [match("d1")] };
+    const user = await openDraftsTab();
+    await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
+    await user.click(screen.getByText("⏳"));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
+    await user.click(within(dialog).getByRole("button", { name: de.scorePicker.other }));
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.setResult }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const bodies = mockFetch.mock.calls
+      .filter(([path, init]) => init?.method === "POST" && path === "/tournaments/t1/drafts/d1/matches/m1/resolve")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toEqual([{ player1_wins: 0, player2_wins: 0 }]);
+  });
+
+  it("the resolve dialog preselects the current result", async () => {
+    const d = draft("d1", 1);
+    d.pods[0].pod_size = 4;
+    drafts = [d];
+    matches = {
+      d1: [
+        { ...match("d1"), reported: true, player1_wins: 2, player2_wins: 0 },
+        {
+          ...match("d1"), id: "m2", table_number: 2, reported: true, player1_wins: 1, player2_wins: 1,
+          player1_id: "tp5", player1_username: "ina", player2_id: "tp6", player2_username: "ole",
+        },
+      ],
+    };
+    const user = await openDraftsTab();
+    await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
+
+    await user.click(screen.getByText("2–0"));
+    const first = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
+    expect(within(first).getByRole("button", { name: "2 : 0" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(first).getByRole("button", { name: de.scorePicker.other })).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // A rare result is only visible in the counters, so they open by themselves.
+    await user.click(screen.getByText("1–1"));
+    const second = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
+    expect(within(second).getByRole("button", { name: de.scorePicker.other })).toHaveAttribute("aria-expanded", "true");
+    expect(within(second).queryAllByRole("button", { pressed: true })).toHaveLength(0);
+    const counterValue = (label: string) =>
+      within(within(second).getByRole("button", { name: `${label} erhöhen` }).parentElement!).getByText(/^\d+$/).textContent;
+    expect(counterValue("Siege ina")).toBe("1");
+    expect(counterValue("Siege ole")).toBe("1");
+  });
+
+  it("the resolve dialog keeps 0-0 visible when 'other result' is tapped twice", async () => {
+    drafts = [draft("d1", 1)];
+    matches = { d1: [match("d1")] };
+    const user = await openDraftsTab();
+    await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
+    await user.click(screen.getByText("⏳"));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
+    const other = within(dialog).getByRole("button", { name: de.scorePicker.other });
+    await user.click(other);
+    await user.click(other);
+
+    // 0-0 is chosen and can be set, so it must stay on screen.
+    expect(other).toHaveAttribute("aria-expanded", "true");
+    const counterValue = (label: string) =>
+      within(within(dialog).getByRole("button", { name: `${label} erhöhen` }).parentElement!).getByText(/^\d+$/).textContent;
+    expect(counterValue("Siege max")).toBe("0");
+    expect(counterValue("Siege eva")).toBe("0");
+  });
+
+  it("the resolve dialog preselects player 1's report in a conflict and shows both reports", async () => {
+    drafts = [draft("d1", 1)];
+    matches = {
+      d1: [{
+        ...match("d1"), has_conflict: true,
+        p1_reported_p1_wins: 2, p1_reported_p2_wins: 1, p2_reported_p1_wins: 1, p2_reported_p2_wins: 2,
+      }],
+    };
+    const user = await openDraftsTab();
+    await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
+    await user.click(screen.getByText(de.adminTournament.resolve));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.resolveConflict });
+    expect(within(dialog).getByRole("button", { name: "2 : 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getAllByRole("button", { pressed: true })).toHaveLength(1);
+    expect(within(dialog).getByText(`${de.adminTournament.reportedByP1}: 2 – 1`)).toBeInTheDocument();
+    expect(within(dialog).getByText(`${de.adminTournament.reportedByP2}: 1 – 2`)).toBeInTheDocument();
+  });
+
+  it("the resolve dialog preselects player 2's report when only player 2 has reported", async () => {
+    drafts = [draft("d1", 1)];
+    matches = { d1: [{ ...match("d1"), p2_reported_p1_wins: 0, p2_reported_p2_wins: 2 }] };
+    const user = await openDraftsTab();
+    await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
+    await user.click(screen.getByText("1/2"));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
+    expect(within(dialog).getByRole("button", { name: "0 : 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getAllByRole("button", { pressed: true })).toHaveLength(1);
   });
 
   it("shows the stored table number regardless of list order", async () => {
@@ -413,9 +513,8 @@ describe("AdminTournament", () => {
     await user.click(await screen.findByRole("button", { name: /Swiss 1/ }));
     await user.click(screen.getByText("\u23F3"));
     const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
-    const p1 = within(dialog).getByLabelText("Siege max");
-    await user.clear(p1);
-    await user.type(p1, "2");
+    const twoZero = within(dialog).getByRole("button", { name: "2 : 0" });
+    await user.click(twoZero);
 
     const resolve = hold("POST /tournaments/t1/drafts/d1/matches/m1/resolve");
     await user.click(within(dialog).getByRole("button", { name: de.adminTournament.setResult }));
@@ -423,7 +522,7 @@ describe("AdminTournament", () => {
 
     expect(within(dialog).getByText("Match gehört nicht zu diesem Draft")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: de.adminTournament.editMatch })).toBeInTheDocument();
-    expect(p1).toHaveValue("2");
+    expect(twoZero).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByRole("button", { name: de.adminTournament.setResult })).toBeEnabled();
 
     // Closed and opened again: the old message is gone.
@@ -443,11 +542,13 @@ describe("AdminTournament", () => {
 
     const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
     expect(within(dialog).getByText(de.adminTournament.matchReadonly)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Siege max")).toBeDisabled();
-    expect(within(dialog).getByLabelText("Siege eva")).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "2 : 0" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: de.scorePicker.other })).toBeDisabled();
     expect(within(dialog).queryByRole("button", { name: de.adminTournament.setResult })).not.toBeInTheDocument();
     expect(within(dialog).queryByText(de.adminTournament.correctionHint)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: de.adminTournament.correctAnyway })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.correctAnyway }));
+    expect(within(dialog).getByRole("button", { name: "2 : 0" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: de.scorePicker.other })).toBeEnabled();
   });
 
   it("sends force after 'Trotzdem korrigieren'", async () => {
@@ -461,13 +562,7 @@ describe("AdminTournament", () => {
     await user.click(within(dialog).getByRole("button", { name: de.adminTournament.correctAnyway }));
     expect(within(dialog).getByText(/Bereits erzeugte Pairings späterer Runden bleiben unverändert\./)).toBeInTheDocument();
     expect(within(dialog).queryByText(de.adminTournament.matchReadonly)).not.toBeInTheDocument();
-    const p1 = within(dialog).getByLabelText("Siege max");
-    const p2 = within(dialog).getByLabelText("Siege eva");
-    expect(p1).toBeEnabled();
-    await user.clear(p1);
-    await user.type(p1, "0");
-    await user.clear(p2);
-    await user.type(p2, "2");
+    await user.click(within(dialog).getByRole("button", { name: "0 : 2" }));
     await user.click(within(dialog).getByRole("button", { name: de.adminTournament.setResult }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -485,9 +580,7 @@ describe("AdminTournament", () => {
     await user.click(screen.getByText("⏳"));
     const dialog = await screen.findByRole("dialog", { name: de.adminTournament.editMatch });
     expect(within(dialog).queryByRole("button", { name: de.adminTournament.correctAnyway })).not.toBeInTheDocument();
-    const p1 = within(dialog).getByLabelText("Siege max");
-    await user.clear(p1);
-    await user.type(p1, "2");
+    await user.click(within(dialog).getByRole("button", { name: "2 : 0" }));
     await user.click(within(dialog).getByRole("button", { name: de.adminTournament.setResult }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

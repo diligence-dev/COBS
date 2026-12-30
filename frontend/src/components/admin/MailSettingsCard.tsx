@@ -21,8 +21,8 @@ export function MailSettingsCard({
   const { data, error, refetch } = useApi<MailSettings>(
     `/tournaments/${tournament.id}/mail-settings`
   );
-  const [address, setAddress] = useState("username@example.com");
-  const [host, setHost] = useState("smtp.example.com");
+  const [address, setAddress] = useState("");
+  const [host, setHost] = useState("");
   const [port, setPort] = useState<number | string>(465);
   const [password, setPassword] = useState("");
   const [requireEmail, setRequireEmail] = useState(tournament.require_email);
@@ -33,8 +33,8 @@ export function MailSettingsCard({
   useEffect(() => {
     if (!data) return;
     setPort(data.port ?? 465);
-    setAddress(data.address ?? "username@example.com");
-    setHost(data.host ?? "smtp.example.com");
+    setAddress(data.address ?? "");
+    setHost(data.host ?? "");
     setPassword("");
   }, [data]);
 
@@ -51,27 +51,46 @@ export function MailSettingsCard({
   const complete = data !== null && validAddress && validHost && validPort
     && (password !== "" || Boolean(data.password_set));
 
+  // Nothing typed and nothing stored: there is no account to save.
+  const accountEmpty = trimmedAddress === "" && trimmedHost === "" && password === ""
+    && !data?.host;
+
+  const saveSwitch = () => apiFetch(`/tournaments/${tournament.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      require_email: requireEmail,
+      confirm_expiry_hours:
+        typeof expiryHours === "number" ? expiryHours : tournament.confirm_expiry_hours,
+      capacity: typeof capacity === "number" ? capacity : null,
+    }),
+  });
+
+  const saveAccount = async () => {
+    if (accountEmpty) return;
+    await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
+      method: "PUT",
+      body: JSON.stringify({
+        address: trimmedAddress || null,
+        host: trimmedHost || null,
+        port: emptyPort ? null : validPort ? numericPort : port,
+        ...(password ? { password } : {}),
+      }),
+    });
+  };
+
   const save = async () => {
     setSaving(true);
     try {
-      await apiFetch(`/tournaments/${tournament.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          require_email: requireEmail,
-          confirm_expiry_hours:
-            typeof expiryHours === "number" ? expiryHours : tournament.confirm_expiry_hours,
-          capacity: typeof capacity === "number" ? capacity : null,
-        }),
-      });
-      await apiFetch<MailSettings>(`/tournaments/${tournament.id}/mail-settings`, {
-        method: "PUT",
-        body: JSON.stringify({
-          address: trimmedAddress || null,
-          host: trimmedHost || null,
-          port: emptyPort ? null : validPort ? numericPort : port,
-          ...(password ? { password } : {}),
-        }),
-      });
+      // The server refuses the requirement without an account and refuses to
+      // drop the account while the requirement is on: switching on saves the
+      // account first, switching off saves the switch first.
+      if (requireEmail) {
+        await saveAccount();
+        await saveSwitch();
+      } else {
+        await saveSwitch();
+        await saveAccount();
+      }
       setPassword("");
       await refetch();
       onRefetch();
@@ -90,12 +109,14 @@ export function MailSettingsCard({
         {error && <Alert color="red">{error}</Alert>}
         <TextInput
           label={t("adminTournament.mailAddress")}
+          placeholder="turnier@example.com"
           value={address}
           onChange={(e) => setAddress(e.currentTarget.value)}
           required
         />
         <TextInput
           label={t("adminTournament.mailHost")}
+          placeholder="smtp.example.com"
           value={host}
           onChange={(e) => setHost(e.currentTarget.value)}
           required
@@ -122,6 +143,7 @@ export function MailSettingsCard({
         <Switch
           label={t("adminTournament.mailRequire")}
           checked={requireEmail}
+          disabled={!complete && !requireEmail}
           onChange={(e) => setRequireEmail(e.currentTarget.checked)}
         />
         {data !== null && !complete && (

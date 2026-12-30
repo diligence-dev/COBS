@@ -98,6 +98,9 @@ const SERVER_MESSAGES: Rule[] = [
   { pattern: /^Gäste können keine Cubes besitzen$/, key: "errors.server.guestNoCube" },
   { pattern: /^Bitte alle Anmeldefragen beantworten$/, key: "errors.server.signupAnswersMissing" },
   { pattern: /^payment_enabled: erst Zahlungsfrist und beide Texte setzen$/, key: "adminTournament.paymentSaveFailed" },
+  { pattern: /^Bitte eine gültige E-Mail-Adresse angeben$/, key: "errors.server.signupEmailInvalid" },
+  { pattern: /^Ungültige Auswahl$/, key: "errors.server.signupOptionInvalid" },
+  { pattern: /^Frage mit Antworten würde gelöscht$/, key: "errors.server.signupQuestionAnswered" },
   // Formerly translateError on the admin page; matched anywhere, any case.
   { pattern: /missing pool\/deck photo/i, key: "translateError.missingPoolDeck", values: playerCount },
   { pattern: /missing returned photo/i, key: "translateError.missingReturned", values: playerCount },

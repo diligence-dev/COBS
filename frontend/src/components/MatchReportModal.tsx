@@ -1,11 +1,9 @@
 import { useRef, useState } from "react";
-import { Modal, Stack, Text, Group, ActionIcon, Button, Alert } from "@mantine/core";
-import { IconPlus, IconMinus, IconAlertCircle } from "@tabler/icons-react";
+import { Modal, Stack, Text, Group, Button, Alert } from "@mantine/core";
+import { IconAlertCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { describeFailure } from "../utils/errors";
-
-/** Most games one side can win in a match (best of three). */
-const MAX_WINS = 2;
+import { ScorePicker, isValidScore, type Score } from "./ScorePicker";
 
 /** A failed report whose message is meant for the player as it is. */
 export class ReportError extends Error {
@@ -25,15 +23,15 @@ interface Props {
 
 export function MatchReportModal({ opened, onClose, opponentName, onSubmit }: Props) {
   const { t } = useTranslation();
-  const [myWins, setMyWins] = useState(0);
-  const [oppWins, setOppWins] = useState(0);
+  // Left is the own side, right the opponent's.
+  const [score, setScore] = useState<Score | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Guards against a second send before the disabled button re-renders.
   const busy = useRef(false);
 
-  const reset = () => { setMyWins(0); setOppWins(0); setConfirming(false); setError(null); };
+  const reset = () => { setScore(null); setConfirming(false); setError(null); };
 
   // The page may close the dialog itself (e.g. the match shows up as
   // reported); whatever was entered or shown then belongs to the old match.
@@ -51,12 +49,12 @@ export function MatchReportModal({ opened, onClose, opponentName, onSubmit }: Pr
   };
 
   const submit = async () => {
-    if (busy.current) return;
+    if (busy.current || score === null) return;
     busy.current = true;
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit(myWins, oppWins);
+      await onSubmit(score.left, score.right);
     } catch (err) {
       setError(err instanceof ReportError ? err.message : describeFailure(err, t("matchReport.failed"), t));
       return;
@@ -67,23 +65,32 @@ export function MatchReportModal({ opened, onClose, opponentName, onSubmit }: Pr
     handleClose();
   };
 
-  // 0-0 guards against an accidental send; 2-2 cannot happen in a best of three.
-  const canSubmit = !(myWins === 0 && oppWins === 0) && !(myWins === MAX_WINS && oppWins === MAX_WINS);
+  const canSubmit = score !== null && isValidScore(score.left, score.right);
 
   return (
     <Modal opened={opened} onClose={handleClose} title={t("matchReport.title")} centered>
       {!confirming ? (
         <Stack>
           <Text size="sm" c="dimmed">vs. {opponentName}</Text>
-          <Counter label={t("matchReport.myWins")} value={myWins} onChange={setMyWins} />
-          <Counter label={t("matchReport.opponentWins")} value={oppWins} onChange={setOppWins} />
+          <ScorePicker
+            leftLabel={t("matchReport.iWin")}
+            rightLabel={t("scorePicker.wins", { player: opponentName })}
+            leftCounterLabel={t("matchReport.myWins")}
+            rightCounterLabel={t("matchReport.opponentWins")}
+            value={score}
+            onChange={setScore}
+            onPick={() => setConfirming(true)}
+          />
           <Button fullWidth onClick={() => setConfirming(true)} disabled={!canSubmit}>
             {t("matchReport.next")}
           </Button>
         </Stack>
       ) : (
         <Stack>
-          <Text ta="center" fw={600} size="lg">{myWins} - {oppWins}</Text>
+          <Text ta="center" fw={600} size="lg">{score?.left} - {score?.right}</Text>
+          {score !== null && score.left === score.right && (
+            <Text ta="center" size="sm">{t("matchReport.draw")}</Text>
+          )}
           <Text ta="center" size="sm" c="dimmed">vs. {opponentName}</Text>
           <Text ta="center" size="sm" c="dimmed">{t("matchReport.areYouSure")}</Text>
           {error && (
@@ -101,25 +108,5 @@ export function MatchReportModal({ opened, onClose, opponentName, onSubmit }: Pr
         </Stack>
       )}
     </Modal>
-  );
-}
-
-function Counter({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  const { t } = useTranslation();
-  return (
-    <Group justify="space-between">
-      <Text>{label}</Text>
-      <Group gap="xs">
-        <ActionIcon variant="light" size="xl" aria-label={t("matchReport.decrease", { label })}
-          onClick={() => onChange(Math.max(0, value - 1))} disabled={value === 0}>
-          <IconMinus size={20} />
-        </ActionIcon>
-        <Text fw={700} w={30} ta="center" size="lg">{value}</Text>
-        <ActionIcon variant="light" size="xl" aria-label={t("matchReport.increase", { label })}
-          onClick={() => onChange(Math.min(MAX_WINS, value + 1))} disabled={value >= MAX_WINS}>
-          <IconPlus size={20} />
-        </ActionIcon>
-      </Group>
-    </Group>
   );
 }

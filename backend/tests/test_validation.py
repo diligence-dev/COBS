@@ -143,7 +143,7 @@ class TestAuthValidation:
             "/tournaments/join-check",
             json={"join_code": code, "username": "Max ", "password": "pw"},
         )
-        assert r.status_code == 204, r.text
+        assert r.status_code == 200, r.text
 
     async def test_join_check_rejects_wrong_password(self, client: AsyncClient):
         await client.post("/auth/register", json={"username": "Max", "password": PW, **NAMES})
@@ -161,7 +161,7 @@ class TestAuthValidation:
             "/tournaments/join-check",
             json={"join_code": code, "username": "Max", "password": PW, **NAMES},
         )
-        assert r.status_code == 204, r.text
+        assert r.status_code == 200, r.text
 
         login = await client.post("/auth/login", json={"username": "Max", "password": PW})
         assert login.status_code == 401

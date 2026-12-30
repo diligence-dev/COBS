@@ -1,27 +1,28 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SignupQuestion } from "../api/types";
 import de from "../i18n/de.json";
 import { renderWithProviders } from "../test/render";
 import { SignupQuestionsStep } from "./SignupQuestionsStep";
 
-const textQuestion: SignupQuestion = {
-  id: "q1",
-  kind: "text",
-  text_de: "Womit spielst du?",
-  text_en: "What do you play?",
-  help_de: "",
-  help_en: "",
-  required: true,
-  options: [],
+const required: SignupQuestion = {
+  id: "r", kind: "text", required: true,
+  text_de: "Womit spielst du?", text_en: "What do you play?",
+  help_de: "", help_en: "", options: [],
+};
+const emailQuestion: SignupQuestion = {
+  id: "e", kind: "email", required: false,
+  text_de: "E-Mail", text_en: "E-mail",
+  help_de: "", help_en: "", options: [],
 };
 
 function renderStep(emailRequired: boolean, email = "anna@example.com") {
   return renderWithProviders(
     <SignupQuestionsStep
-      questions={[textQuestion]}
+      questions={[required]}
       answers={{}}
       missingIds={[]}
+      invalidIds={[]}
       error=""
       loading={false}
       submitLabel="Join"
@@ -39,17 +40,33 @@ describe("SignupQuestionsStep", () => {
   it("asks for the mail address before the organizer's questions", () => {
     renderStep(true);
 
-    const field = screen.getByLabelText(de.join.emailLabel);
+    const field = screen.getByLabelText(de.join.emailLabel, { exact: false });
     expect(field).toHaveValue("anna@example.com");
     expect(screen.getByText(de.join.emailHint)).toBeInTheDocument();
-    const question = screen.getByLabelText(textQuestion.text_de, { exact: false });
+    const question = screen.getByLabelText(required.text_de, { exact: false });
     expect(field.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("hides the mail field when the event does not require one", () => {
     renderStep(false);
 
-    expect(screen.queryByLabelText(de.join.emailLabel)).toBeNull();
-    expect(screen.getByLabelText(textQuestion.text_de, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByLabelText(de.join.emailLabel, { exact: false })).toBeNull();
+    expect(screen.getByLabelText(required.text_de, { exact: false })).toBeInTheDocument();
+  });
+
+  it("marks missing answers and malformed emails each under their field", () => {
+    renderWithProviders(
+      <SignupQuestionsStep questions={[required, emailQuestion]} answers={{ e: "max@" }}
+        missingIds={["r"]} invalidIds={["e"]} error="" loading={false} submitLabel="Beitreten"
+        emailRequired={false} email="" onEmailChange={vi.fn()}
+        onAnswersChange={vi.fn()} onBack={vi.fn()} onSubmit={vi.fn()} />,
+    );
+
+    const missing = screen.getByText(de.join.answerRequired);
+    const invalid = screen.getByText(de.join.emailInvalid);
+    expect(screen.getByRole("textbox", { name: required.text_de }).getAttribute("aria-describedby"))
+      .toContain(missing.id);
+    expect(screen.getByRole("textbox", { name: emailQuestion.text_de }).getAttribute("aria-describedby"))
+      .toContain(invalid.id);
   });
 });

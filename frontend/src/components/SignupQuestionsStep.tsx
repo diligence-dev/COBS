@@ -9,11 +9,13 @@ export function SignupQuestionsStep({
   questions,
   answers,
   missingIds,
+  invalidIds,
   error,
   loading,
   submitLabel,
   emailRequired,
   email,
+  emailInvalid = false,
   onEmailChange,
   onAnswersChange,
   onBack,
@@ -23,11 +25,15 @@ export function SignupQuestionsStep({
   answers: SignupAnswers;
   /** The questions the last submit found unanswered, marked under their field. */
   missingIds: string[];
+  /** The e-mail questions the last submit found malformed, marked under their field. */
+  invalidIds: string[];
   error: string;
   loading: boolean;
   submitLabel: string;
   emailRequired: boolean;
   email: string;
+  /** The last submit found the mail address missing or malformed. */
+  emailInvalid?: boolean;
   onEmailChange: (email: string) => void;
   onAnswersChange: (answers: SignupAnswers) => void;
   onBack: () => void;
@@ -40,7 +46,8 @@ export function SignupQuestionsStep({
       <Stack>
         {emailRequired && (
           <TextInput label={t("join.emailLabel")} description={t("join.emailHint")} required
-            type="email" autoComplete="email" value={email}
+            type="email" autoComplete="email" maxLength={254} value={email}
+            error={emailInvalid ? t("join.emailInvalid") : undefined}
             onChange={(e) => onEmailChange(e.target.value)} />
         )}
         <Stack gap={4}>
@@ -48,7 +55,10 @@ export function SignupQuestionsStep({
           <Text size="sm" c="dimmed">{t("join.questionsHint")}</Text>
         </Stack>
         <SignupQuestionFields questions={questions} answers={answers} onChange={onAnswersChange}
-          errors={Object.fromEntries(missingIds.map((id) => [id, t("join.answerRequired")]))} />
+          errors={Object.fromEntries([
+            ...missingIds.map((id) => [id, t("join.answerRequired")]),
+            ...invalidIds.map((id) => [id, t("join.emailInvalid")]),
+          ])} />
         <Group grow>
           <Button type="button" variant="default" disabled={loading} onClick={onBack}>
             {t("common.back")}

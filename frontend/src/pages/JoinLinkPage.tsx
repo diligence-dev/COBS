@@ -6,7 +6,7 @@ import {
 import { IconAlertCircle, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
-import type { JoinLinkInfo, PendingSignupResponse, SignupAnswerInput } from "../api/types";
+import type { JoinCheck, JoinLinkInfo, PendingSignupResponse, SignupAnswerInput } from "../api/types";
 import { SignupPendingStep } from "../components/SignupPendingStep";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
@@ -113,35 +113,56 @@ export function JoinLinkPage() {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  /** The request body of the chosen way of joining. */
-  const joinRequest = (chosen: JoinKind, answers: SignupAnswerInput[]): Promise<JoinResponse> => {
-    if (chosen === "guest") return post<TokenResponse>("/guests", { username: guestName, answers });
-    if (chosen === "me") {
-      return post<{ tournament_id: string } | PendingSignupResponse>("/me", { answers, email: signup.email });
-    }
+  /** The path of the chosen way of joining; its check is the same path plus `/check`. */
+  const joinPath = (chosen: JoinKind) =>
+    chosen === "guest" ? "/guests" : chosen === "me" ? "/me" : "/account";
+
+  /** Who joins on the chosen way, without the answers; nothing for the signed-in account. */
+  const identityBody = (chosen: JoinKind) => {
+    if (chosen === "guest") return { username: guestName };
+    if (chosen === "me") return {};
     // Names are only needed for a new account; empty ones are left out.
-    return post<TokenResponse | PendingSignupResponse>("/account", {
-      username, password, answers, email: signup.email,
+    return {
+      username, password,
       ...(firstName.trim() ? { first_name: firstName } : {}),
       ...(lastName.trim() ? { last_name: lastName } : {}),
-    });
+    };
   };
+
+  /** Joins on the chosen way; the mail address goes along when there is one
+   * (a guest never has one). */
+  const joinWith = (chosen: JoinKind, answers: SignupAnswerInput[]) =>
+    join(() => post<JoinResponse>(joinPath(chosen), {
+      ...identityBody(chosen), answers,
+      ...(chosen !== "guest" && signup.email ? { email: signup.email } : {}),
+    }));
 
   /** Repeats the join request that produced the staging answer, with the form state intact. */
   const send = (chosen: JoinKind) => {
-    void signup.run(async () =>
-      join(async () => joinRequest(chosen, toSignupAnswers(signup.answers))));
+    void signup.run(() => joinWith(chosen, toSignupAnswers(signup.answers)));
   };
 
-  /** The form first shows the questions; only the questions step joins. */
+  /** The form first checks the join and shows the questions; only the questions
+   * step joins with answers. A player of the tournament skips the questions. */
   const submit = (chosen: JoinKind) => {
     setKind(chosen);
-    if (signup.step === "form") {
-      if (signup.begin(info.signup_questions, info.email_required)) return;
-    } else if (!signup.complete()) {
+    if (signup.step === "questions") {
+      if (signup.complete()) send(chosen);
       return;
     }
-    send(chosen);
+    if (info.signup_questions.length === 0 && !info.email_required) {
+      void signup.run(() => joinWith(chosen, []));
+      return;
+    }
+    void signup.run(async () => {
+      // A taken name or a wrong password belongs on the form it was typed on.
+      // The check writes nothing.
+      const check = await post<JoinCheck>(
+        `${joinPath(chosen)}/check`, chosen === "me" ? undefined : identityBody(chosen)
+      );
+      if (check.already_joined) await joinWith(chosen, []);
+      else signup.begin(info.signup_questions, info.email_required);
+    });
   };
 
   return (
@@ -156,14 +177,14 @@ export function JoinLinkPage() {
         {signup.pending ? (
           <Paper withBorder p="md" radius="md">
             <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
-              onResend={() => send(kind)} loading={signup.loading} error={signup.error} />
+              onResend={() => send(kind)} onEdit={signup.editPending} loading={signup.loading} error={signup.error} />
           </Paper>
         ) : signup.step === "questions" ? (
           <Paper withBorder p="md" radius="md">
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
-              missingIds={signup.missingIds} error={signup.error} loading={signup.loading}
+              missingIds={signup.missingIds} invalidIds={signup.invalidIds} error={signup.error} loading={signup.loading}
               submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
-              email={signup.email} onEmailChange={signup.setEmail}
+              email={signup.email} emailInvalid={signup.emailInvalid} onEmailChange={signup.setEmail}
               onAnswersChange={signup.changeAnswers}
               onBack={signup.back} onSubmit={() => submit(kind)} />
           </Paper>

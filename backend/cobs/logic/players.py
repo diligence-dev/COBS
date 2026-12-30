@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cobs.auth.jwt import hash_password
+from cobs.logic.signup import answer_texts
 from cobs.logic.ws_manager import manager
 from cobs.models.cube import TournamentCube
 from cobs.models.draft import Draft
@@ -24,6 +25,7 @@ from cobs.models.vote import CubeVote, VoteType
 from cobs.schemas.tournament import SignupAnswerInput
 
 NAME_TAKEN_IN_TOURNAMENT = "Name ist in diesem Turnier schon vergeben"
+REGISTRATION_CLOSED = "Anmeldung ist geschlossen"
 
 
 def new_guest(tournament_id: uuid.UUID, username: str) -> User:
@@ -80,36 +82,25 @@ async def signup_questions(
     return list(result.scalars().all())
 
 
-def validate_answers(
-    questions: list[SignupQuestion], answers: list[SignupAnswerInput]
-) -> list[SignupAnswerInput]:
-    """Return the non-blank answers in question order.
-
-    Raises HTTPException 422 if a required question is missing or blank.
-    """
-    answers_by_question = {answer.question_id: answer.text for answer in answers}
-    validated: list[SignupAnswerInput] = []
-    for question in questions:
-        text = answers_by_question.get(question.id, "")
-        if not text.strip():
-            if question.required:
-                raise HTTPException(
-                    status_code=422, detail="Bitte alle Anmeldefragen beantworten"
-                )
-            continue
-        validated.append(SignupAnswerInput(question_id=question.id, text=text))
-    return validated
-
-
 async def add_player_to_tournament(
-    db: AsyncSession, tournament: Tournament, user: User, answers: list[SignupAnswerInput]
+    db: AsyncSession,
+    tournament: Tournament,
+    user: User,
+    answers: list[SignupAnswerInput],
+    *,
+    checked_texts: dict[uuid.UUID, str] | None = None,
 ) -> tuple[TournamentPlayer, bool]:
     """Return (player, newly created). Only flushes; the caller commits.
 
     A new player gets a NEUTRAL vote for every cube of the tournament and must
     answer every required signup question; optional ones may be omitted or left
-    blank. On a name collision the session is rolled back before the 409 is
-    raised.
+    blank (see answer_texts). On a name collision or an invalid answer the
+    session is rolled back before the 409 or 422 is raised.
+
+    `checked_texts` are answers that were already checked when a signup was
+    staged for mail confirmation: they are stored as they are, without `answers`
+    being looked at, and only for questions that still exist. Confirming must
+    not fail because the questions changed while the mail was under way.
     """
     existing = await find_player(db, tournament.id, user.id)
     if existing is not None:
@@ -128,16 +119,24 @@ async def add_player_to_tournament(
     await db.flush()
 
     questions = await signup_questions(db, tournament.id)
-    try:
-        validated = validate_answers(questions, answers)
-    except HTTPException:
-        await db.rollback()
-        raise
-    for answer_input in validated:
+    if checked_texts is not None:
+        known = {question.id for question in questions}
+        texts = {
+            question_id: text
+            for question_id, text in checked_texts.items()
+            if question_id in known
+        }
+    else:
+        try:
+            texts = answer_texts(questions, answers)
+        except HTTPException:
+            await db.rollback()
+            raise
+    for question_id, text in texts.items():
         db.add(SignupAnswer(
-            question_id=answer_input.question_id,
+            question_id=question_id,
             tournament_player_id=tp.id,
-            text=answer_input.text,
+            text=text,
         ))
 
     tc_result = await db.execute(
@@ -161,6 +160,24 @@ async def registration_open(db: AsyncSession, tournament: Tournament) -> bool:
         select(func.count()).where(Draft.tournament_id == tournament.id)
     )
     return not draft_count
+
+
+async def check_join(
+    db: AsyncSession, tournament: Tournament, user: User, *, require_open: bool
+) -> bool:
+    """Whether `user` could join, before the signup questions are answered.
+
+    True if `user` already is a player (who skips the questions). Otherwise
+    raises what the join would raise: 400 if `require_open` and registration is
+    closed, 409 if the name is taken in this tournament; else False.
+    Writes nothing; the caller rolls back."""
+    if await find_player(db, tournament.id, user.id) is not None:
+        return True
+    if require_open and not await registration_open(db, tournament):
+        raise HTTPException(status_code=400, detail=REGISTRATION_CLOSED)
+    if await name_taken_in_tournament(db, tournament.id, user.username):
+        raise HTTPException(status_code=409, detail=NAME_TAKEN_IN_TOURNAMENT)
+    return False
 
 
 async def broadcast_player_joined(tournament_id: uuid.UUID, tp: TournamentPlayer) -> None:

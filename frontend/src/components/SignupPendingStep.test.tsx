@@ -11,6 +11,7 @@ function renderStep(expiresAt: string | null = "2026-12-29T17:04:00Z", email = "
       email={email}
       expiresAt={expiresAt}
       onResend={() => {}}
+      onEdit={() => {}}
       loading={false}
       error=""
     />

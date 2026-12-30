@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from cobs.config import settings
+from cobs.config import check_secret_key, settings
 from cobs.database import async_session
 from cobs.logic import waitlist
 from cobs.routes import areas, auth, batch_analysis, cube_pages, cubes, drafts, export, health, join_links, matches, optimizer_config, photos, rescue, simulate, simulate_draft, signup_confirmations, standings, team, test_data, timer, tournaments, users, votes, websocket
@@ -28,6 +28,7 @@ async def _sweep_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_secret_key(settings)
     task = asyncio.create_task(_sweep_loop())
     yield
     task.cancel()

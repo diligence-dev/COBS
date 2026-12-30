@@ -54,6 +54,7 @@ import {
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "../../hooks/useApi";
+import { useSignupAnswers } from "../../hooks/useSignupAnswers";
 import { ApiError, apiFetch } from "../../api/client";
 import { useAuth } from "../../hooks/useAuth";
 import { useWebSocket } from "../../hooks/useWebSocket";
@@ -74,6 +75,7 @@ import { MailSettingsCard } from "../../components/admin/MailSettingsCard";
 import { PaymentSettingsCard } from "../../components/admin/PaymentSettingsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
+import { ScorePicker, isValidScore, type Score } from "../../components/ScorePicker";
 import { LazyImage } from "../../components/LazyImage";
 import { DropConfirmModal } from "../../components/rescue/DropConfirmModal";
 import { PodTimerControls } from "../../components/rescue/PodTimerControls";
@@ -111,15 +113,8 @@ function DownloadButton({
   return <Button {...props} loading={loading} onClick={handleClick} />;
 }
 
-/** Limits the server enforces: wins per side in a match, timer length. */
-const MAX_WINS = 2;
+/** Longest timer the server accepts. */
 const MAX_TIMER_MINUTES = 600;
-
-/** 0 to 2 wins per side, except 2-2. 0-0 stays possible for the admin. */
-function isValidResult(p1Wins: number, p2Wins: number): boolean {
-  const inRange = (w: number) => Number.isInteger(w) && w >= 0 && w <= MAX_WINS;
-  return inRange(p1Wins) && inRange(p2Wins) && !(p1Wins === MAX_WINS && p2Wins === MAX_WINS);
-}
 
 /**
  * A timer length the admin can set: a whole number of minutes, 1 to 600. An
@@ -127,6 +122,18 @@ function isValidResult(p1Wins: number, p2Wins: number): boolean {
  */
 function isTimerMinutes(value: number | string): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_TIMER_MINUTES;
+}
+
+/** What the match dialog starts with: final result > P1's report > P2's report > nothing chosen. */
+function initialScore(m: Match): Score | null {
+  if (m.reported) return { left: m.player1_wins, right: m.player2_wins };
+  if (m.p1_reported_p1_wins !== null && m.p1_reported_p2_wins !== null) {
+    return { left: m.p1_reported_p1_wins, right: m.p1_reported_p2_wins };
+  }
+  if (m.p2_reported_p1_wins !== null && m.p2_reported_p2_wins !== null) {
+    return { left: m.p2_reported_p1_wins, right: m.p2_reported_p2_wins };
+  }
+  return null;
 }
 
 /** A reload after a write: `useApi`'s refetch (error or null) or a draft reload. */
@@ -641,9 +648,7 @@ function PlayersTab({
     casual ? null : `/tournaments/${tournament.id}/votes/summary`
   );
   const hasSignupQuestions = tournament.signup_questions.length > 0;
-  const { data: signupAnswers } = useApi<PlayerSignupAnswers[]>(
-    hasSignupQuestions ? `/tournaments/${tournament.id}/signup-answers` : null
-  );
+  const { data: signupAnswers } = useSignupAnswers(tournament);
   const answersByPlayer = useMemo(
     () => Object.fromEntries(
       (signupAnswers ?? []).map((entry) => [entry.tournament_player_id, entry.answers])
@@ -985,7 +990,10 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
     }
   };
   const [resolveState, setResolveState] = useState<{
-    match: Match; draftId: string; p1Wins: number; p2Wins: number; readonly: boolean;
+    match: Match; draftId: string;
+    /** left = player 1; null until a result is chosen. */
+    score: Score | null;
+    readonly: boolean;
     /** The admin chose to correct a locked result anyway; saving sends force. */
     override: boolean;
   } | null>(null);
@@ -1104,7 +1112,8 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
   };
 
   const resolveMatch = async () => {
-    if (!resolveState) return;
+    if (!resolveState?.score) return;
+    const { score } = resolveState;
     setResolving(true);
     setResolveError(null);
     try {
@@ -1113,7 +1122,7 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
         {
           method: "POST",
           body: JSON.stringify({
-            player1_wins: resolveState.p1Wins, player2_wins: resolveState.p2Wins,
+            player1_wins: score.left, player2_wins: score.right,
             ...(resolveState.override ? { force: true } : {}),
           }),
         }
@@ -1413,13 +1422,9 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
                                     {roundMatches.map((m) => {
                                       const openMatchModal = () => {
                                         if (m.is_bye) return;
-                                        // Pre-fill: use final result > P1's report > P2's report > zeros
-                                        const p1w = m.reported ? m.player1_wins : m.p1_reported_p1_wins ?? m.p2_reported_p1_wins ?? 0;
-                                        const p2w = m.reported ? m.player2_wins : m.p1_reported_p2_wins ?? m.p2_reported_p2_wins ?? 0;
                                         setResolveError(null);
                                         setResolveState({
-                                          match: m, draftId: draft.id,
-                                          p1Wins: p1w, p2Wins: p2w,
+                                          match: m, draftId: draft.id, score: initialScore(m),
                                           readonly: !m.editable, override: false,
                                         });
                                       };
@@ -1724,12 +1729,15 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
             {resolveState.override && (
               <Alert color="yellow" variant="light">{t("adminTournament.correctionHint")}</Alert>
             )}
-            <NumberInput label={t("adminTournament.winsFor", { player: resolveState.match.player1_username })}
-              value={resolveState.p1Wins} onChange={(v) => setResolveState((s) => s ? { ...s, p1Wins: Number(v) } : s)}
-              min={0} max={MAX_WINS} disabled={resolveState.readonly && !resolveState.override} />
-            <NumberInput label={t("adminTournament.winsFor", { player: resolveState.match.player2_username ?? "Player 2" })}
-              value={resolveState.p2Wins} onChange={(v) => setResolveState((s) => s ? { ...s, p2Wins: Number(v) } : s)}
-              min={0} max={MAX_WINS} disabled={resolveState.readonly && !resolveState.override} />
+            <ScorePicker
+              key={resolveState.match.id}
+              leftLabel={t("scorePicker.wins", { player: resolveState.match.player1_username })}
+              rightLabel={t("scorePicker.wins", { player: resolveState.match.player2_username ?? "Player 2" })}
+              leftCounterLabel={t("adminTournament.winsFor", { player: resolveState.match.player1_username })}
+              rightCounterLabel={t("adminTournament.winsFor", { player: resolveState.match.player2_username ?? "Player 2" })}
+              value={resolveState.score}
+              onChange={(score) => setResolveState((s) => s ? { ...s, score } : s)}
+              disabled={resolveState.readonly && !resolveState.override} />
             {resolveError && (
               <Alert color="red" variant="light">{resolveError}</Alert>
             )}
@@ -1741,7 +1749,7 @@ function DraftsTab({ tournamentId, isTest, tournament, onRefetch }: {
             )}
             {(!resolveState.readonly || resolveState.override) && (
               <Button onClick={resolveMatch} loading={resolving} color={resolveState.match.has_conflict ? "red" : "blue"}
-                disabled={!isValidResult(resolveState.p1Wins, resolveState.p2Wins)}>
+                disabled={resolveState.score === null || !isValidScore(resolveState.score.left, resolveState.score.right)}>
                 {t("adminTournament.setResult")}
               </Button>
             )}
@@ -2017,12 +2025,16 @@ export function AdminTournament() {
               {t("adminTournament.signupAnswers")}
             </Tabs.Tab>
           )}
-          <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
-            {t("adminTournament.pendingSignups")}
-          </Tabs.Tab>
-          <Tabs.Tab value="waitlist" leftSection={<IconClock size={16} />}>
-            {t("adminTournament.waitlist")}
-          </Tabs.Tab>
+          {tournament.require_email && (
+            <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
+              {t("adminTournament.pendingSignups")}
+            </Tabs.Tab>
+          )}
+          {tournament.require_email && (
+            <Tabs.Tab value="waitlist" leftSection={<IconClock size={16} />}>
+              {t("adminTournament.waitlist")}
+            </Tabs.Tab>
+          )}
           <Tabs.Tab value="standings" leftSection={<IconTrophy size={16} />}>
             {t("adminTournament.standings")}
           </Tabs.Tab>
@@ -2045,12 +2057,16 @@ export function AdminTournament() {
             <SignupAnswersTable tournament={tournament} />
           </Tabs.Panel>
         )}
-        <Tabs.Panel value="pending">
-          <PendingSignupsCard tournamentId={id} />
-        </Tabs.Panel>
-        <Tabs.Panel value="waitlist">
-          <WaitlistCard tournamentId={id} />
-        </Tabs.Panel>
+        {tournament.require_email && (
+          <Tabs.Panel value="pending">
+            <PendingSignupsCard tournamentId={id} />
+          </Tabs.Panel>
+        )}
+        {tournament.require_email && (
+          <Tabs.Panel value="waitlist">
+            <WaitlistCard tournamentId={id} />
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="standings">
           <StandingsTab tournamentId={id} standingsSignal={standingsSignal} />
         </Tabs.Panel>
