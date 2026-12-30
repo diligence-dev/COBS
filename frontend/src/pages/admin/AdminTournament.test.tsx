@@ -6,8 +6,8 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiFetch } from "../../api/client";
 import type {
-  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PaymentSettings, PaymentStatusEntry, PlayerSignupAnswers,
-  PodStandings, StandingsEntry, TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
+  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PaymentStatusEntry, PlayerSignupAnswers,
+  PodStandings, SignupQuestion, SignupSettings, StandingsEntry, TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
 } from "../../api/types";
 import type { AuthUser } from "../../hooks/useAuth";
 import { makeAuthUser } from "../../test/authUser";
@@ -69,6 +69,7 @@ function deferred<T>() {
 const tournamentBase = {
   id: "t1", name: "Cube Night", status: "DRAFTING", join_code: "X", max_rounds: 3, is_test: false,
   seed: null, player_count: 2, cube_count: 1, area_id: "a1", area_name: "Berlin",
+  signup_flow_enabled: false, confirm_expiry_hours: 48, capacity: null,
   signup_questions: [],
   players: [
     { id: "tp1", user_id: "u1", username: "max", match_points: 0, game_wins: 0, game_losses: 0, dropped: false },
@@ -76,6 +77,35 @@ const tournamentBase = {
   ],
   cubes: [],
 } as unknown as TournamentDetail;
+
+const regularQuestion: SignupQuestion = {
+  id: "q1", kind: "text", text_de: "Womit spielst du?", text_en: "What do you play?",
+  help_de: "", help_en: "", required: true, options: [], system_key: null,
+};
+
+const lockedEmailQuestion: SignupQuestion = {
+  id: "q-email", kind: "email", text_de: "Mailadresse", text_en: "Mail address",
+  help_de: "", help_en: "", required: true, options: [], system_key: "email",
+};
+
+const lockedAmountQuestion: SignupQuestion = {
+  id: "q-amount", kind: "text", text_de: "Beitrag", text_en: "Contribution",
+  help_de: "", help_en: "", required: true, options: [], system_key: "amount",
+};
+
+const makeSignupSettings = (overrides: Partial<SignupSettings> = {}): SignupSettings => ({
+  enabled: false,
+  mail_address: null,
+  mail_host: null,
+  mail_port: null,
+  password_set: false,
+  confirm_expiry_hours: 48,
+  capacity: null,
+  payment_deadline_days: null,
+  subject: "{event} - Anmeldung vollständig",
+  body: "Hallo {name},\nBank: Test",
+  ...overrides,
+});
 
 function draft(id: string, round: number): Draft {
   return {
@@ -129,7 +159,7 @@ let drafts: Draft[];
 let matches: Record<string, Match[]>;
 let signupAnswers: PlayerSignupAnswers[];
 let waitlistRows: WaitlistEntry[];
-let paymentSettings: PaymentSettings;
+let signupSettings: SignupSettings;
 let paymentStatus: PaymentStatusEntry[];
 /** Requests a test answers by hand, keyed "METHOD path"; each entry is used once. */
 let held: Record<string, ReturnType<typeof deferred<unknown>>[]>;
@@ -153,7 +183,7 @@ beforeEach(() => {
   matches = {};
   signupAnswers = [];
   waitlistRows = [];
-  paymentSettings = { enabled: false, deadline_days: null, info_de: null, info_en: null };
+  signupSettings = makeSignupSettings();
   paymentStatus = [];
   held = {};
   eventHandlers.clear();
@@ -178,10 +208,7 @@ beforeEach(() => {
     if (path === "/tournaments/t1/drafts") return drafts as never;
     if (path === "/tournaments/t1/join-link") return { join_token: "tok1" } as never;
     if (path === "/tournaments/t1/signup-answers") return signupAnswers as never;
-    if (path === "/tournaments/t1/mail-settings") {
-      return { port: null, address: null, host: null, password_set: false } as never;
-    }
-    if (path === "/tournaments/t1/payment-settings") return paymentSettings as never;
+    if (path === "/tournaments/t1/signup-settings") return signupSettings as never;
     if (path === "/tournaments/t1/payment-status") return paymentStatus as never;
     if (path === "/tournaments/t1/pending-signups") return [] as never;
     if (path === "/tournaments/t1/waitlist") return waitlistRows as never;
@@ -799,16 +826,48 @@ describe("AdminTournament players", () => {
   });
 });
 
+describe("AdminTournament signup flow", () => {
+  it("shows only the signup flow checkbox when the flag is off", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: false, signup_questions: [regularQuestion] };
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", { name: de.adminTournament.signupFlowEnabled });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(de.adminTournament.signupFlowTitle)).toBeInTheDocument();
+    expect(calls("GET /tournaments/t1/signup-settings")).toBe(1);
+    expect(screen.queryByText(de.adminTournament.signupQuestions)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(de.adminTournament.mailAddress)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(de.adminTournament.mailHost)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(de.adminTournament.paymentDeadlineDays)).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: de.adminTournament.signupAnswers })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: de.adminTournament.pendingSignups })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: de.adminTournament.waitlist })).not.toBeInTheDocument();
+  });
+
+  it("shows questions card when the flag is on", async () => {
+    tournament = {
+      ...tournamentBase,
+      signup_flow_enabled: true,
+      signup_questions: [lockedEmailQuestion, lockedAmountQuestion, regularQuestion],
+    };
+    signupSettings = makeSignupSettings({ enabled: true });
+    renderPage();
+
+    const flowTitle = await screen.findByText(de.adminTournament.signupFlowTitle);
+    const questionsTitle = screen.getByText(de.adminTournament.signupQuestions);
+    expect(flowTitle.compareDocumentPosition(questionsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText(de.adminTournament.signupQuestionLocked)).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: de.adminTournament.pendingSignups })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: de.adminTournament.waitlist })).toBeInTheDocument();
+  });
+});
+
 describe("AdminTournament payments", () => {
-  const enabledSettings: PaymentSettings = {
-    enabled: true,
-    deadline_days: 7,
-    info_de: "Überweise 10 Euro an den Verein.",
-    info_en: "Transfer 10 euros to the club.",
-  };
+  const enabledSettings = makeSignupSettings({ enabled: true, payment_deadline_days: 7 });
 
   it("toggles paid and marks overdue players", async () => {
-    paymentSettings = enabledSettings;
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
     paymentStatus = [
       { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
       { tp_id: "tp2", username: "eva", paid: true, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
@@ -855,7 +914,8 @@ describe("AdminTournament payments", () => {
   });
 
   it("shows the payment due date from confirmation plus the deadline", async () => {
-    paymentSettings = enabledSettings;
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
     paymentStatus = [
       { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
       { tp_id: "tp2", username: "eva", paid: false, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
@@ -871,7 +931,8 @@ describe("AdminTournament payments", () => {
   });
 
   it("shows no payment due date without a confirmation date", async () => {
-    paymentSettings = enabledSettings;
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
     paymentStatus = [
       { tp_id: "tp1", username: "max", paid: false, confirmed_at: null, overdue: false },
     ];
@@ -884,9 +945,10 @@ describe("AdminTournament payments", () => {
   });
 
   it("shows no paid switch for a dropped player", async () => {
-    paymentSettings = enabledSettings;
+    signupSettings = enabledSettings;
     tournament = {
       ...tournamentBase,
+      signup_flow_enabled: true,
       players: tournamentBase.players.map((p) => (p.id === "tp2" ? { ...p, dropped: true } : p)),
     };
     paymentStatus = [
@@ -902,21 +964,15 @@ describe("AdminTournament payments", () => {
     )).toBeInTheDocument();
   });
 
-  it("hides the paid column when payments are off", async () => {
-    paymentSettings = { enabled: false, deadline_days: null, info_de: null, info_en: null };
+  it("hides the paid column when the flag is off", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: false };
+    signupSettings = makeSignupSettings({ payment_deadline_days: 7 });
     await openPlayersTab();
 
     await screen.findByRole("cell", { name: /^max/ });
     expect(screen.queryByRole("columnheader", { name: de.adminTournament.playerPaid })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: de.adminTournament.playerPaid })).not.toBeInTheDocument();
     expect(calls("GET /tournaments/t1/payment-status")).toBe(0);
-  });
-
-  it("mounts the payment settings card on the overview tab", async () => {
-    renderPage();
-
-    expect(await screen.findByText(de.adminTournament.paymentTitle)).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: de.adminTournament.paymentEnabled })).toBeInTheDocument();
   });
 });
 
@@ -959,7 +1015,7 @@ describe("AdminTournament waiting list", () => {
     tournament = {
       ...tournamentBase,
       capacity: 1,
-      require_email: true,
+      signup_flow_enabled: true,
       confirm_expiry_hours: 48,
     } as TournamentDetail;
     waitlistRows = [{
@@ -980,30 +1036,48 @@ describe("AdminTournament waiting list", () => {
     expect(screen.getByRole("columnheader", { name: de.adminTournament.waitlistPosition })).toBeInTheDocument();
   });
 
-  it("saves the capacity with the mail settings", async () => {
+  it("saves the capacity with the signup settings", async () => {
     tournament = {
       ...tournamentBase,
       capacity: null,
-      require_email: true,
+      signup_flow_enabled: true,
       confirm_expiry_hours: 48,
     } as TournamentDetail;
+    signupSettings = makeSignupSettings({
+      enabled: true,
+      mail_address: "turnier@example.org",
+      mail_host: "smtp.example.org",
+      mail_port: 465,
+      password_set: true,
+      payment_deadline_days: 7,
+      subject: "Betreff",
+      body: "Bank: Test",
+    });
     const user = userEvent.setup();
     renderPage();
 
-    const capacity = await screen.findByLabelText(de.adminTournament.capacity);
+    await waitFor(() => expect(screen.getByLabelText(de.adminTournament.mailHost, { exact: false }))
+      .toHaveValue("smtp.example.org"));
+    const capacity = screen.getByLabelText(de.adminTournament.capacity);
     await user.clear(capacity);
     await user.type(capacity, "5");
     const card = capacity.closest(".mantine-Card-root") as HTMLElement;
     await user.click(within(card).getByRole("button", { name: de.common.save }));
 
-    await waitFor(() => expect(calls("PATCH /tournaments/t1")).toBe(1));
-    const patch = mockFetch.mock.calls.find(
-      ([path, init]) => path === "/tournaments/t1" && init?.method === "PATCH"
+    await waitFor(() => expect(calls("PUT /tournaments/t1/signup-settings")).toBe(1));
+    const put = mockFetch.mock.calls.find(
+      ([path, init]) => path === "/tournaments/t1/signup-settings" && init?.method === "PUT"
     );
-    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
-      require_email: true,
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+      enabled: true,
+      mail_address: "turnier@example.org",
+      mail_host: "smtp.example.org",
+      mail_port: 465,
       confirm_expiry_hours: 48,
       capacity: 5,
+      payment_deadline_days: 7,
+      subject: "Betreff",
+      body: "Bank: Test",
     });
   });
 });

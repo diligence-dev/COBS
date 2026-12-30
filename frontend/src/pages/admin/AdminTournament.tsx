@@ -69,11 +69,10 @@ import i18n from "../../i18n";
 import { JoinLinkCard } from "../../components/JoinLinkCard";
 import { TournamentTeamCard } from "../../components/admin/TournamentTeamCard";
 import { SignupAnswersTable } from "../../components/admin/SignupAnswersTable";
+import { SignupFlowCard } from "../../components/admin/SignupFlowCard";
 import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
 import { PendingSignupsCard } from "../../components/admin/PendingSignupsCard";
 import { WaitlistCard } from "../../components/admin/WaitlistCard";
-import { MailSettingsCard } from "../../components/admin/MailSettingsCard";
-import { PaymentSettingsCard } from "../../components/admin/PaymentSettingsCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
 import { ScorePicker, isValidScore, type Score } from "../../components/ScorePicker";
@@ -89,7 +88,7 @@ import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
 import { pick } from "../../utils/signupQuestions";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, PaymentSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, SignupSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -168,10 +167,14 @@ const DRAFT_STATUS_COLORS: Record<string, string> = {
 
 function OverviewTab({
   tournament,
+  settings,
   onRefetch,
+  onSettingsRefetch,
 }: {
   tournament: TournamentDetail;
+  settings: SignupSettings | null;
   onRefetch: Reload;
+  onSettingsRefetch: () => Promise<string | null>;
 }) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
@@ -236,9 +239,17 @@ function OverviewTab({
         </Alert>
       )}
       <JoinLinkCard tournament={tournament} />
-      <SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />
-      <MailSettingsCard tournament={tournament} onRefetch={onRefetch} />
-      <PaymentSettingsCard tournament={tournament} onRefetch={onRefetch} />
+      <SignupFlowCard
+        tournament={tournament}
+        settings={settings}
+        onRefetch={() => {
+          void onRefetch();
+          void onSettingsRefetch();
+        }}
+      />
+      {tournament.signup_flow_enabled && (
+        <SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />
+      )}
       <Table>
         <Table.Tbody>
           <Table.Tr>
@@ -629,9 +640,11 @@ function CubesTab({ tournament, onRefetch }: { tournament: TournamentDetail; onR
 function PlayersTab({
   tournament,
   onRefetch,
+  paymentDeadlineDays,
 }: {
   tournament: TournamentDetail;
   onRefetch: Reload;
+  paymentDeadlineDays: number | null;
 }) {
   const { t, i18n } = useTranslation();
   const { token, setToken, user } = useAuth();
@@ -648,7 +661,7 @@ function PlayersTab({
   const { data: voteSummary } = useApi<CubeVoteSummary[]>(
     casual ? null : `/tournaments/${tournament.id}/votes/summary`
   );
-  const hasSignupQuestions = tournament.signup_questions.length > 0;
+  const hasSignupQuestions = tournament.signup_questions.some((q) => q.system_key !== "email");
   const { data: signupAnswers } = useSignupAnswers(tournament);
   const answersByPlayer = useMemo(
     () => Object.fromEntries(
@@ -656,11 +669,7 @@ function PlayersTab({
     ),
     [signupAnswers]
   );
-  const {
-    data: paymentSettings,
-    error: paymentSettingsError,
-  } = useApi<PaymentSettings>(`/tournaments/${tournament.id}/payment-settings`);
-  const paymentsEnabled = Boolean(paymentSettings?.enabled);
+  const paymentsEnabled = tournament.signup_flow_enabled;
   const {
     data: paymentStatus,
     error: paymentError,
@@ -676,9 +685,8 @@ function PlayersTab({
   );
   const paymentDue = (tpId: string) => {
     const confirmedAt = paymentByPlayer[tpId]?.confirmed_at;
-    const days = paymentSettings?.deadline_days;
-    if (!confirmedAt || days == null) return null;
-    return formatDeadline(new Date(Date.parse(confirmedAt) + days * 86_400_000).toISOString());
+    if (!confirmedAt || paymentDeadlineDays == null) return null;
+    return formatDeadline(new Date(Date.parse(confirmedAt) + paymentDeadlineDays * 86_400_000).toISOString());
   };
 
   const playerVotes = useMemo(() => {
@@ -752,9 +760,9 @@ function PlayersTab({
 
   return (
     <Stack gap="sm">
-      {(error || paymentSettingsError || paymentError) && (
+      {(error || paymentError) && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
-          {error || paymentSettingsError || paymentError}
+          {error || paymentError}
         </Alert>
       )}
       <ScrollArea>
@@ -1958,6 +1966,9 @@ export function AdminTournament() {
   const { data: tournament, loading, refetch } = useApi<TournamentDetail>(
     id ? `/tournaments/${id}` : null
   );
+  const { data: signupSettings, refetch: refetchSignupSettings } = useApi<SignupSettings>(
+    id ? `/tournaments/${id}/signup-settings` : null
+  );
   const [activeTab, setActiveTab] = useState<string | null>("overview");
   // Whether the caller manages this tournament: the team answers 403 otherwise.
   const [access, setAccess] = useState<"checking" | "granted" | "denied">("checking");
@@ -2016,6 +2027,8 @@ export function AdminTournament() {
     );
   }
 
+  const hasSignupAnswers = tournament.signup_questions.some((q) => q.system_key !== "email");
+
   return (
     <Container size="xl">
       <Group mb="lg" gap="sm" align="baseline">
@@ -2037,17 +2050,17 @@ export function AdminTournament() {
           <Tabs.Tab value="drafts" leftSection={<IconCards size={16} />}>
             {t("adminTournament.drafts")}
           </Tabs.Tab>
-          {tournament.signup_questions.length > 0 && (
+          {hasSignupAnswers && (
             <Tabs.Tab value="answers" leftSection={<IconTable size={16} />}>
               {t("adminTournament.signupAnswers")}
             </Tabs.Tab>
           )}
-          {tournament.require_email && (
+          {tournament.signup_flow_enabled && (
             <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
               {t("adminTournament.pendingSignups")}
             </Tabs.Tab>
           )}
-          {tournament.require_email && (
+          {tournament.signup_flow_enabled && (
             <Tabs.Tab value="waitlist" leftSection={<IconClock size={16} />}>
               {t("adminTournament.waitlist")}
             </Tabs.Tab>
@@ -2058,28 +2071,37 @@ export function AdminTournament() {
         </Tabs.List>
 
         <Tabs.Panel value="overview">
-          <OverviewTab tournament={tournament} onRefetch={refetch} />
+          <OverviewTab
+            tournament={tournament}
+            settings={signupSettings}
+            onRefetch={refetch}
+            onSettingsRefetch={refetchSignupSettings}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="cubes">
           <CubesTab tournament={tournament} onRefetch={refetch} />
         </Tabs.Panel>
         <Tabs.Panel value="players">
-          <PlayersTab tournament={tournament} onRefetch={refetch} />
+          <PlayersTab
+            tournament={tournament}
+            onRefetch={refetch}
+            paymentDeadlineDays={signupSettings?.payment_deadline_days ?? null}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="drafts">
           <DraftsTab tournamentId={id} isTest={tournament.is_test} tournament={tournament} onRefetch={refetch} />
         </Tabs.Panel>
-        {tournament.signup_questions.length > 0 && (
+        {hasSignupAnswers && (
           <Tabs.Panel value="answers">
             <SignupAnswersTable tournament={tournament} />
           </Tabs.Panel>
         )}
-        {tournament.require_email && (
+        {tournament.signup_flow_enabled && (
           <Tabs.Panel value="pending">
             <PendingSignupsCard tournamentId={id} />
           </Tabs.Panel>
         )}
-        {tournament.require_email && (
+        {tournament.signup_flow_enabled && (
           <Tabs.Panel value="waitlist">
             <WaitlistCard tournamentId={id} />
           </Tabs.Panel>
