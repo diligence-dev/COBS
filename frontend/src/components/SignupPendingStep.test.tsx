@@ -25,7 +25,7 @@ describe("SignupPendingStep", () => {
     expect(screen.getByText("Wir haben eine Mail an anna@example.com geschickt, bitte folge den Anweisungen darin.")).toBeInTheDocument();
     expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bestätigungsmail erneut senden" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mail erneut senden" })).toBeInTheDocument();
   });
 
   it("shows the generic copy and no deadline when the signup is waitlisted", () => {
@@ -35,7 +35,7 @@ describe("SignupPendingStep", () => {
     expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
     expect(screen.queryByText(/01\.01\.1970/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bestätigungsmail erneut senden" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mail erneut senden" })).toBeInTheDocument();
   });
 
   it("shows the pending hints without a dialog or token wording", () => {
