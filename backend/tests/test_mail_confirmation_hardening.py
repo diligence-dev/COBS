@@ -37,18 +37,28 @@ async def _pending_count() -> int:
 ACCOUNT = {"username": "Anna", "password": PW, "first_name": "A", "last_name": "B"}
 
 
+async def _answers_for_link(client, token: str) -> list[dict]:
+    info = await client.get(f"/join-links/{token}")
+    assert info.status_code == 200, info.text
+    return [
+        {"question_id": question["id"], "text": "x"}
+        for question in info.json()["signup_questions"]
+        if question["system_key"] != "email"
+    ]
+
+
 async def test_player_of_the_tournament_joins_again_without_confirming(client, monkeypatch):
     """The join pages send a player straight to the join, without a mail address."""
     ah = await admin_headers(client)
     tid, token = await make_mail_tournament(client, ah)
     mail = fake_mail(monkeypatch)
     code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
-    # Anna joined before the requirement was switched on: never confirmed.
-    await _set(tid, require_email=False)
+    # Anna joined before the flow was switched on: never confirmed.
+    await _set(tid, signup_flow_enabled=False)
     first = await client.post("/tournaments/join", json={"join_code": code, **ACCOUNT})
     assert first.status_code == 200, first.text
     anna = {"Authorization": f"Bearer {first.json()['access_token']}"}
-    await _set(tid, require_email=True)
+    await _set(tid, signup_flow_enabled=True)
 
     r = await client.post("/tournaments/join", json={"join_code": code, **ACCOUNT})
     assert r.status_code == 200 and "access_token" in r.json(), r.text
@@ -128,11 +138,16 @@ async def test_checkbox_answers_survive_staging_and_changed_questions(client, mo
         {"kind": "text", "text_de": "Buffet", "text_en": "", "required": False},
     ]})
     assert saved.status_code == 200, saved.text
-    food, buffet = (question["id"] for question in saved.json())
+    saved_questions = saved.json()
+    amount = next(question for question in saved_questions if question["system_key"] == "amount")
+    food, buffet = (
+        question["id"] for question in saved_questions if question["system_key"] is None
+    )
 
     r = await client.post(f"/join-links/{token}/account", json={
         **ACCOUNT, "email": "anna@example.com",
-        "answers": [{"question_id": food, "text": "", "options": [1]},
+        "answers": [{"question_id": amount["id"], "text": "x"},
+                    {"question_id": food, "text": "", "options": [1]},
                     {"question_id": buffet, "text": "Salat"}]})
     assert r.status_code == 202, r.text
     # The organizer drops a question and adds a required one while the mail is under way.
@@ -150,7 +165,10 @@ async def test_checkbox_answers_survive_staging_and_changed_questions(client, mo
     assert r.status_code == 200, r.text
     async with TestSession() as session:
         answers = (await session.execute(select(SignupAnswer))).scalars().all()
-    assert [(str(answer.question_id), answer.text) for answer in answers] == [(food, "Anything")]
+    assert {(str(answer.question_id), answer.text) for answer in answers} == {
+        (amount["id"], "x"),
+        (food, "Anything"),
+    }
 
 
 async def test_required_checkbox_is_checked_when_staging(client, monkeypatch):
@@ -302,7 +320,14 @@ async def test_rotated_secret_key_is_a_mail_failure_not_a_crash(client, monkeypa
     tid, token = await make_mail_tournament(client, ah)
     monkeypatch.setattr(settings, "secret_key", "another-key")
 
-    r = await client.post(f"/join-links/{token}/account", json={**ACCOUNT, "email": "anna@example.com"})
+    r = await client.post(
+        f"/join-links/{token}/account",
+        json={
+            **ACCOUNT,
+            "email": "anna@example.com",
+            "answers": await _answers_for_link(client, token),
+        },
+    )
 
     assert r.status_code == 502, r.text
     assert await _pending_count() == 0

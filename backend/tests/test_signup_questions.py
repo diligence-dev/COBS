@@ -1,13 +1,16 @@
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from cobs.models.tournament import SignupAnswer
+from cobs.models.user import User
 
 from tests.casual_helpers import admin_headers, make_casual, make_cube
-from tests.conftest import NAMES, PW
+from tests.conftest import NAMES, PW, TestSession
+from tests.mail_helpers import fake_mail
 
 pytestmark = pytest.mark.asyncio
 
@@ -22,6 +25,11 @@ FIELDS = (
     "required",
     "options",
 )
+
+
+@pytest.fixture(autouse=True)
+def _mail(monkeypatch):
+    return fake_mail(monkeypatch)
 
 
 def _bearer(token: str) -> dict:
@@ -50,6 +58,26 @@ async def _tournament(client: AsyncClient, ah: dict) -> dict:
     return resp.json()
 
 
+async def _enable(client: AsyncClient, ah: dict, tid: str) -> None:
+    resp = await client.put(
+        f"/tournaments/{tid}/signup-settings",
+        json={
+            "enabled": True,
+            "mail_address": "username@example.com",
+            "mail_host": "smtp.example.com",
+            "mail_port": 465,
+            "password": "app-pw",
+            "confirm_expiry_hours": 48,
+            "capacity": None,
+            "payment_deadline_days": 7,
+            "subject": "{event} - Anmeldung vollständig",
+            "body": "Bank: Test",
+        },
+        headers=ah,
+    )
+    assert resp.status_code == 200, resp.text
+
+
 async def _set_questions(
     client: AsyncClient,
     ah: dict,
@@ -63,15 +91,63 @@ async def _set_questions(
         headers=ah,
     )
     assert resp.status_code == 200, resp.text
-    return resp.json()
+    return [question for question in resp.json() if question["system_key"] is None]
+
+
+async def _locked_amount(client: AsyncClient, join_code: str) -> dict:
+    resp = await client.get("/tournaments/join-questions", params={"join_code": join_code})
+    assert resp.status_code == 200, resp.text
+    return next(
+        question
+        for question in resp.json()["questions"]
+        if question["system_key"] == "amount"
+    )
+
+
+async def _confirmed_account(client: AsyncClient, username: str) -> None:
+    reg = await client.post(
+        "/auth/register", json={"username": username, "password": PW, **NAMES}
+    )
+    assert reg.status_code == 201, reg.text
+    async with TestSession() as session:
+        user = await session.scalar(select(User).where(User.username == username))
+        user.email = f"{username}@example.com"
+        user.email_confirmed_at = datetime.now(timezone.utc)
+        await session.commit()
+
+
+async def _confirmed_bearer(client: AsyncClient, username: str) -> dict:
+    await _confirmed_account(client, username)
+    login = await client.post(
+        "/auth/login", json={"username": username, "password": PW}
+    )
+    assert login.status_code == 200, login.text
+    return _bearer(login.json()["access_token"])
 
 
 async def _join(
     client: AsyncClient, join_code: str, username: str, answers: list[dict] | None = None
 ) -> str:
+    info = await client.get(
+        "/tournaments/join-questions", params={"join_code": join_code}
+    )
+    assert info.status_code == 200, info.text
+    questions = info.json()["questions"]
+    payload = list(answers or [])
+    amount = next(
+        (question for question in questions if question["system_key"] == "amount"),
+        None,
+    )
+    if amount is not None and not any(
+        answer["question_id"] == amount["id"] for answer in payload
+    ):
+        payload.append({"question_id": amount["id"], "text": "x"})
     body = {"join_code": join_code, "username": username, "password": PW, **NAMES}
-    if answers is not None:
-        body["answers"] = answers
+    if questions:
+        await _confirmed_account(client, username)
+        body["email"] = f"{username}@example.com"
+    if payload:
+        body["answers"] = payload
     resp = await client.post("/tournaments/join", json=body)
     assert resp.status_code == 200, resp.text
     return resp.json()["access_token"]
@@ -91,6 +167,7 @@ def _fields(question: dict) -> dict:
 async def test_questions_expose_all_fields(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
 
     questions = await _set_questions(
         client,
@@ -135,13 +212,24 @@ async def test_questions_expose_all_fields(client: AsyncClient):
     assert [_fields(question) for question in questions] == expected
 
     detail = await client.get(f"/tournaments/{tournament['id']}")
-    assert [_fields(question) for question in detail.json()["signup_questions"]] == expected
+    detail_questions = detail.json()["signup_questions"]
+    assert [question["system_key"] for question in detail_questions[:2]] == [
+        "email",
+        "amount",
+    ]
+    assert [_fields(question) for question in detail_questions[2:]] == expected
 
     public = await client.get(
         "/tournaments/join-questions", params={"join_code": tournament["join_code"]}
     )
     assert public.status_code == 200, public.text
-    assert [_fields(question) for question in public.json()["questions"]] == expected
+    assert public.json()["email_required"] is True
+    public_questions = public.json()["questions"]
+    assert [question["system_key"] for question in public_questions[:2]] == [
+        "email",
+        "amount",
+    ]
+    assert [_fields(question) for question in public_questions[2:]] == expected
 
 
 async def test_question_texts_are_stripped(client: AsyncClient):
@@ -177,9 +265,16 @@ async def test_required_question_needs_a_nonblank_answer(
 ):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
     questions = await _set_questions(client, ah, tournament["id"], [q()])
 
-    body = {"join_code": tournament["join_code"], "username": "ohne", "password": PW, **NAMES}
+    body = {
+        "join_code": tournament["join_code"],
+        "username": "ohne",
+        "password": PW,
+        "email": "ohne@example.com",
+        **NAMES,
+    }
     if answer is not None:
         body["answers"] = _answers(questions, [answer])
     resp = await client.post("/tournaments/join", json=body)
@@ -193,6 +288,7 @@ async def test_required_question_needs_a_nonblank_answer(
 async def test_optional_question_may_be_omitted_or_blank(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
     questions = await _set_questions(
         client, ah, tournament["id"], [q("Kumpel?", "Buddy?", required=False)]
     )
@@ -206,12 +302,18 @@ async def test_optional_question_may_be_omitted_or_blank(client: AsyncClient):
         f"/tournaments/{tournament['id']}/signup-answers", headers=ah
     )
     assert answers.status_code == 200, answers.text
-    assert answers.json() == []
+    entries = answers.json()
+    assert len(entries) == 2
+    assert [
+        [answer["question_de"] for answer in entry["answers"]] for entry in entries
+    ] == [["Beitrag"], ["Beitrag"]]
 
 
 async def test_join_records_the_answers(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
+    amount = await _locked_amount(client, tournament["join_code"])
     questions = await _set_questions(
         client,
         ah,
@@ -231,6 +333,12 @@ async def test_join_records_the_answers(client: AsyncClient):
     [entry] = resp.json()
     assert entry["username"] == "antwortend"
     assert entry["answers"] == [
+        {
+            "question_id": amount["id"],
+            "question_de": "Beitrag",
+            "question_en": "Contribution",
+            "text": "x",
+        },
         {
             "question_id": questions[0]["id"],
             "question_de": "Welchen Cube bringst du mit?",
@@ -255,6 +363,7 @@ async def test_join_records_the_answers(client: AsyncClient):
 async def test_checkbox_and_email_answers_round_trip_unchanged(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
     questions = await _set_questions(
         client,
         ah,
@@ -285,12 +394,15 @@ async def test_checkbox_and_email_answers_round_trip_unchanged(client: AsyncClie
     )
     [entry] = answers.json()
     assert [answer["text"] for answer in entry["answers"]] == [
+        "x",
         "Yes, i consent",
         "max@example.org",
     ]
 
 
-async def test_guest_signup_via_link_requires_answers(client: AsyncClient):
+async def test_guest_signup_via_link_ignores_questions_when_flow_off(
+    client: AsyncClient,
+):
     ah = await admin_headers(client)
     tid = await make_casual(client, ah, await make_cube(client, ah))
     questions = await _set_questions(
@@ -301,27 +413,24 @@ async def test_guest_signup_via_link_requires_answers(client: AsyncClient):
     ]
 
     info = await client.get(f"/join-links/{token}")
-    assert [question["text_de"] for question in info.json()["signup_questions"]] == [
-        "Womit spielst du?"
-    ]
+    assert info.json()["signup_questions"] == []
+    assert info.json()["email_required"] is False
 
-    without = await client.post(f"/join-links/{token}/guests", json={"username": "gast"})
-    assert without.status_code == 422
-
-    with_answers = await client.post(
+    resp = await client.post(
         f"/join-links/{token}/guests",
         json={"username": "gast", "answers": _answers(questions, ["Burn"])},
     )
-    assert with_answers.status_code == 201, with_answers.text
+    assert resp.status_code == 201, resp.text
 
     answers = await client.get(f"/tournaments/{tid}/signup-answers", headers=ah)
-    [entry] = answers.json()
-    assert [answer["text"] for answer in entry["answers"]] == ["Burn"]
+    assert answers.json() == []
 
 
 async def test_logged_in_join_via_link_records_answers(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
+    amount = await _locked_amount(client, tournament["join_code"])
     questions = await _set_questions(
         client,
         ah,
@@ -331,14 +440,17 @@ async def test_logged_in_join_via_link_records_answers(client: AsyncClient):
     token = (await client.get(f"/tournaments/{tournament['id']}/join-link", headers=ah)).json()[
         "join_token"
     ]
-    register = await client.post(
-        "/auth/register", json={"username": "eingeloggt", "password": PW, **NAMES}
-    )
-    headers = _bearer(register.json()["access_token"])
+    headers = await _confirmed_bearer(client, "eingeloggt")
 
     resp = await client.post(
         f"/join-links/{token}/me",
-        json={"answers": _answers(questions, ["A", "B"])},
+        json={
+            "email": "eingeloggt@example.com",
+            "answers": [
+                {"question_id": amount["id"], "text": "x"},
+                *_answers(questions, ["A", "B"]),
+            ],
+        },
         headers=headers,
     )
 
@@ -347,6 +459,7 @@ async def test_logged_in_join_via_link_records_answers(client: AsyncClient):
     [entry] = answers.json()
     assert entry["username"] == "eingeloggt"
     assert [(a["question_de"], a["text"]) for a in entry["answers"]] == [
+        ("Beitrag", "x"),
         ("Frage A", "A"),
         ("Frage B", "B"),
     ]
@@ -367,6 +480,8 @@ async def test_resaving_questions_keeps_ids_and_answers(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
+    amount = await _locked_amount(client, tournament["join_code"])
     questions = await _set_questions(
         client, ah, tid, [q("Essen?", "Food?"), q("Alter?", "Age?")]
     )
@@ -385,6 +500,7 @@ async def test_resaving_questions_keeps_ids_and_answers(client: AsyncClient):
     assert resaved[0]["text_de"] == "Lieblingsessen?"
     [entry] = await _signup_answers(client, ah, tid)
     assert [(a["question_id"], a["question_de"], a["text"]) for a in entry["answers"]] == [
+        (amount["id"], "Beitrag", "x"),
         (questions[0]["id"], "Lieblingsessen?", "Pizza"),
         (questions[1]["id"], "Alter?", "30"),
     ]
@@ -394,6 +510,7 @@ async def test_resaving_twice_creates_no_duplicates(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(client, ah, tid, [q("Essen?", "Food?")])
 
     await _set_questions(client, ah, tid, [_with_id(questions[0])])
@@ -401,9 +518,11 @@ async def test_resaving_twice_creates_no_duplicates(client: AsyncClient):
 
     assert [question["id"] for question in again] == [questions[0]["id"]]
     detail = await client.get(f"/tournaments/{tid}")
-    assert [question["id"] for question in detail.json()["signup_questions"]] == [
-        questions[0]["id"]
-    ]
+    assert [
+        question["id"]
+        for question in detail.json()["signup_questions"]
+        if question["system_key"] is None
+    ] == [questions[0]["id"]]
 
 
 async def test_removed_question_loses_only_its_answers(
@@ -412,6 +531,7 @@ async def test_removed_question_loses_only_its_answers(
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(
         client, ah, tid, [q("Essen?", "Food?"), q("Alter?", "Age?")]
     )
@@ -420,18 +540,20 @@ async def test_removed_question_loses_only_its_answers(
     await _set_questions(client, ah, tid, [_with_id(questions[1])], delete_answered=True)
 
     [entry] = await _signup_answers(client, ah, tid)
-    assert [(a["question_id"], a["text"]) for a in entry["answers"]] == [
-        (questions[1]["id"], "30")
+    assert [(a["question_de"], a["text"]) for a in entry["answers"]] == [
+        ("Beitrag", "x"),
+        ("Alter?", "30"),
     ]
     # The stored row is gone too, not only hidden by the join.
     stored = (await db_session.execute(select(SignupAnswer.text))).scalars().all()
-    assert stored == ["30"]
+    assert set(stored) == {"x", "30"}
 
 
 async def test_new_question_without_id_is_added_between(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(
         client, ah, tid, [q("Erste", "First"), q("Zweite", "Second")]
     )
@@ -448,9 +570,11 @@ async def test_new_question_without_id_is_added_between(client: AsyncClient):
     assert saved[2]["id"] == questions[1]["id"]
     assert saved[1]["id"] not in {question["id"] for question in questions}
     detail = await client.get(f"/tournaments/{tid}")
-    assert [question["id"] for question in detail.json()["signup_questions"]] == [
-        question["id"] for question in saved
-    ]
+    assert [
+        question["id"]
+        for question in detail.json()["signup_questions"]
+        if question["system_key"] is None
+    ] == [question["id"] for question in saved]
 
 
 async def test_unknown_or_foreign_id_becomes_a_new_question(client: AsyncClient):
@@ -503,6 +627,7 @@ async def test_changing_kind_keeps_answers(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(client, ah, tid, [q("Essen?", "Food?")])
     await _join(client, tournament["join_code"], "pizza", _answers(questions, ["Pizza"]))
 
@@ -518,13 +643,14 @@ async def test_changing_kind_keeps_answers(client: AsyncClient):
     )
 
     [entry] = await _signup_answers(client, ah, tid)
-    assert [a["text"] for a in entry["answers"]] == ["Pizza"]
+    assert [a["text"] for a in entry["answers"]] == ["x", "Pizza"]
 
 
 async def test_renaming_an_option_keeps_stored_answer_text(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(
         client,
         ah,
@@ -540,7 +666,7 @@ async def test_renaming_an_option_keeps_stored_answer_text(client: AsyncClient):
     )
 
     [entry] = await _signup_answers(client, ah, tid)
-    assert [a["text"] for a in entry["answers"]] == ["Yes"]
+    assert [a["text"] for a in entry["answers"]] == ["x", "Yes"]
 
 
 async def _put_questions(client: AsyncClient, ah: dict, tid: str, questions: list[dict]):
@@ -641,7 +767,13 @@ async def test_text_question_with_empty_options_is_saved(client: AsyncClient):
 
 
 async def _post_join(client: AsyncClient, join_code: str, username: str, answers: list[dict]):
-    body = {"join_code": join_code, "username": username, "password": PW, **NAMES}
+    body = {
+        "join_code": join_code,
+        "username": username,
+        "password": PW,
+        "email": f"{username}@example.com",
+        **NAMES,
+    }
     return await client.post("/tournaments/join", json={**body, "answers": answers})
 
 
@@ -672,12 +804,20 @@ async def test_oversized_answers_are_rejected(client: AsyncClient):
 async def test_invalid_email_does_not_create_a_player(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
+    amount = await _locked_amount(client, tournament["join_code"])
     questions = await _set_questions(
         client, ah, tournament["id"], [q("E-Mail", "E-mail", kind="email")]
     )
 
     resp = await _post_join(
-        client, tournament["join_code"], "ohnemail", _answers(questions, ["max@"])
+        client,
+        tournament["join_code"],
+        "ohnemail",
+        [
+            {"question_id": amount["id"], "text": "x"},
+            *_answers(questions, ["max@"]),
+        ],
     )
 
     assert resp.status_code == 422, resp.text
@@ -690,6 +830,8 @@ async def test_invalid_email_does_not_create_a_player(client: AsyncClient):
 async def test_unknown_option_does_not_create_a_player(client: AsyncClient, index: int):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
+    amount = await _locked_amount(client, tournament["join_code"])
     [question] = await _set_questions(
         client,
         ah,
@@ -701,7 +843,10 @@ async def test_unknown_option_does_not_create_a_player(client: AsyncClient, inde
         client,
         tournament["join_code"],
         "falsch",
-        [{"question_id": question["id"], "options": [index]}],
+        [
+            {"question_id": amount["id"], "text": "x"},
+            {"question_id": question["id"], "options": [index]},
+        ],
     )
 
     assert resp.status_code == 422, resp.text
@@ -713,6 +858,7 @@ async def test_unknown_option_does_not_create_a_player(client: AsyncClient, inde
 async def test_checkbox_join_stores_labels(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
+    await _enable(client, ah, tournament["id"])
     [question] = await _set_questions(
         client,
         ah,
@@ -735,12 +881,15 @@ async def test_checkbox_join_stores_labels(client: AsyncClient):
     )
 
     [entry] = await _signup_answers(client, ah, tournament["id"])
-    assert [a["text"] for a in entry["answers"]] == ["Nein"]
+    assert [a["text"] for a in entry["answers"]] == ["x", "Nein"]
 
 
-async def _casual_with_email_question(client: AsyncClient) -> tuple[dict, str, str, list[dict]]:
+async def _enabled_with_email_question(
+    client: AsyncClient,
+) -> tuple[dict, str, str, list[dict]]:
     ah = await admin_headers(client)
     tid = await make_casual(client, ah, await make_cube(client, ah))
+    await _enable(client, ah, tid)
     questions = await _set_questions(client, ah, tid, [q("E-Mail", "E-mail", kind="email")])
     token = (await client.get(f"/tournaments/{tid}/join-link", headers=ah)).json()[
         "join_token"
@@ -748,39 +897,43 @@ async def _casual_with_email_question(client: AsyncClient) -> tuple[dict, str, s
     return ah, tid, token, questions
 
 
-async def test_guest_join_with_invalid_answer_leaves_no_guest(client: AsyncClient):
-    _, tid, token, questions = await _casual_with_email_question(client)
+async def test_guest_join_refused_when_flow_on(client: AsyncClient):
+    _, tid, token, _ = await _enabled_with_email_question(client)
 
     resp = await client.post(
-        f"/join-links/{token}/guests",
-        json={"username": "Gast", "answers": _answers(questions, ["max@"])},
+        f"/join-links/{token}/guests", json={"username": "Gast"}
     )
 
-    assert resp.status_code == 422, resp.text
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Gäste können bei diesem Event nicht teilnehmen"
     detail = await client.get(f"/tournaments/{tid}")
     assert detail.json()["player_count"] == 0
     info = await client.get(f"/join-links/{token}")
-    assert [g["username"] for g in info.json()["guests"]] == []
-
-    retry = await client.post(
-        f"/join-links/{token}/guests",
-        json={"username": "Gast", "answers": _answers(questions, ["max@example.org"])},
-    )
-    assert retry.status_code == 201, retry.text
+    assert info.json()["guests"] == []
 
 
 async def test_link_account_join_with_invalid_answer_creates_no_account(
     client: AsyncClient,
 ):
-    _, tid, token, questions = await _casual_with_email_question(client)
+    _, tid, token, questions = await _enabled_with_email_question(client)
+    info = await client.get(f"/join-links/{token}")
+    amount = next(
+        question
+        for question in info.json()["signup_questions"]
+        if question["system_key"] == "amount"
+    )
 
     resp = await client.post(
         f"/join-links/{token}/account",
         json={
             "username": "Neu",
             "password": PW,
+            "email": "neu@example.com",
             **NAMES,
-            "answers": _answers(questions, ["max@"]),
+            "answers": [
+                {"question_id": amount["id"], "text": "x"},
+                *_answers(questions, ["max@"]),
+            ],
         },
     )
 
@@ -800,6 +953,7 @@ async def test_removing_an_answered_question_needs_the_flag(
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(
         client, ah, tid, [q("Essen?", "Food?"), q("Alter?", "Age?")]
     )
@@ -814,9 +968,10 @@ async def test_removing_an_answered_question_needs_the_flag(
     assert [
         (question["id"], question["text_de"])
         for question in detail.json()["signup_questions"]
+        if question["system_key"] is None
     ] == [(questions[0]["id"], "Essen?"), (questions[1]["id"], "Alter?")]
     [entry] = await _signup_answers(client, ah, tid)
-    assert [a["text"] for a in entry["answers"]] == ["Pizza", "30"]
+    assert [a["text"] for a in entry["answers"]] == ["x", "Pizza", "30"]
 
     allowed = await client.put(
         f"/tournaments/{tid}/signup-questions",
@@ -826,17 +981,19 @@ async def test_removing_an_answered_question_needs_the_flag(
 
     assert allowed.status_code == 200, allowed.text
     [entry] = await _signup_answers(client, ah, tid)
-    assert [(a["question_id"], a["question_de"], a["text"]) for a in entry["answers"]] == [
-        (questions[1]["id"], "Wie alt?", "30")
+    assert [(a["question_de"], a["text"]) for a in entry["answers"]] == [
+        ("Beitrag", "x"),
+        ("Wie alt?", "30"),
     ]
     stored = (await db_session.execute(select(SignupAnswer.text))).scalars().all()
-    assert stored == ["30"]
+    assert set(stored) == {"x", "30"}
 
 
 async def test_removing_an_unanswered_question_needs_no_flag(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
     tid = tournament["id"]
+    await _enable(client, ah, tid)
     questions = await _set_questions(
         client, ah, tid, [q("Essen?", "Food?", required=False), q("Alter?", "Age?")]
     )

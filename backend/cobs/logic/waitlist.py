@@ -91,7 +91,11 @@ async def run_sweep(db: AsyncSession) -> None:
     for tournament_id in tournament_ids:
         try:
             tournament = await db.get(Tournament, tournament_id)
-            if tournament is None or tournament.capacity is None:
+            if (
+                tournament is None
+                or not tournament.signup_flow_enabled
+                or tournament.capacity is None
+            ):
                 continue
             if not await registration_open(db, tournament):
                 continue

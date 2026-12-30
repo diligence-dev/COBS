@@ -13,9 +13,9 @@ from cobs.logic.players import (
     find_player,
     name_taken_in_tournament,
     registration_open,
-    signup_questions,
 )
 from cobs.logic.signup import answer_texts
+from cobs.logic.signup_questions import answerable_questions
 from cobs.logic.signup_links import (
     is_mail_address,
     normalize_email,
@@ -144,7 +144,7 @@ async def start_pending(
             status_code=422, detail="email: Bitte Mailadresse angeben"
         )
 
-    questions = await signup_questions(db, tournament)
+    questions = await answerable_questions(db, tournament)
     # Checked now, stored as text: confirming replays them without a second check.
     serialized = [
         {"question_id": str(question_id), "text": text}

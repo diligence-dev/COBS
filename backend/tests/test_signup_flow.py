@@ -4,16 +4,19 @@ from datetime import datetime, timedelta, timezone
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from cobs.logic import mail as mail_module
+from cobs.logic import mail as mail_module, waitlist
 from cobs.logic.mail_text import (
     DEFAULT_COMPLETION_BODY,
     DEFAULT_COMPLETION_SUBJECT,
     PAYMENT_DETAILS_MARKER,
     format_deadline,
 )
+from cobs.logic.secrets import decrypt_secret
 from cobs.logic.signup_questions import all_questions, ensure_locked_questions
 from cobs.models.area import Area
+from cobs.models.pending import WAITLISTED, PendingSignup
 from cobs.models.tournament import (
+    SignupAnswer,
     SignupQuestion,
     Tournament,
     TournamentPlayer,
@@ -21,7 +24,7 @@ from cobs.models.tournament import (
 from cobs.models.user import User
 from tests.casual_helpers import admin_headers, make_cube
 from tests.conftest import PW, TestSession
-from tests.mail_helpers import fake_mail, make_mail_tournament
+from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
 async def test_signup_flow_columns(db_session):
@@ -704,3 +707,413 @@ async def test_confirm_signup_sends_template_mail_with_amount(client, db_session
     assert "Bank: Test" in message.text
     assert format_deadline(sent["pay_deadline"]) in message.text
     assert "25 €" in message.html
+
+
+MISSING_ANSWERS = "Bitte alle Anmeldefragen beantworten"
+
+
+async def test_join_questions_empty_when_flow_off(client):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, enabled=False)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+
+    by_code = await client.get(
+        "/tournaments/join-questions", params={"join_code": code}
+    )
+    assert by_code.status_code == 200, by_code.text
+    assert by_code.json() == {"questions": [], "email_required": False}
+
+    by_link = await client.get(f"/join-links/{token}")
+    assert by_link.status_code == 200, by_link.text
+    assert by_link.json()["signup_questions"] == []
+    assert by_link.json()["email_required"] is False
+
+
+async def test_flag_off_ignores_answers(client, db_session):
+    ah = await admin_headers(client)
+    tournament = await _tournament(client, ah, "Legacy Event")
+    tid = tournament["id"]
+    resp = await client.put(
+        f"/tournaments/{tid}/signup-questions",
+        json={"questions": [_question("Frage", "Question")]},
+        headers=ah,
+    )
+    assert resp.status_code == 200, resp.text
+
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": tournament["join_code"],
+            "username": "Legacy",
+            "password": PW,
+            "first_name": "L",
+            "last_name": "P",
+            "answers": [],
+        },
+    )
+    assert r.status_code == 200, r.text
+    answers = (
+        await db_session.execute(
+            select(SignupAnswer).where(
+                SignupAnswer.tournament_player_id.in_(
+                    select(TournamentPlayer.id).where(
+                        TournamentPlayer.tournament_id == uuid.UUID(tid)
+                    )
+                )
+            )
+        )
+    ).scalars().all()
+    assert answers == []
+
+
+async def test_flag_on_requires_amount_answer(
+    client, db_session, monkeypatch
+):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    fake_mail(monkeypatch)
+    await _confirmed_account(client, db_session, "Clara", "clara@example.com")
+    amount_id = await _amount_question(client, token)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    base = {
+        "join_code": code,
+        "username": "Clara",
+        "password": PW,
+        "first_name": "C",
+        "last_name": "D",
+        "email": "clara@example.com",
+    }
+
+    missing = await client.post("/tournaments/join", json={**base, "answers": []})
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["detail"] == MISSING_ANSWERS
+
+    joined = await client.post(
+        "/tournaments/join",
+        json={
+            **base,
+            "answers": [{"question_id": amount_id, "text": "25 €"}],
+        },
+    )
+    assert joined.status_code == 200, joined.text
+    stored = await db_session.scalar(
+        select(SignupAnswer.text)
+        .join(SignupQuestion, SignupQuestion.id == SignupAnswer.question_id)
+        .where(
+            SignupQuestion.tournament_id == uuid.UUID(tid),
+            SignupQuestion.system_key == "amount",
+        )
+    )
+    assert stored == "25 €"
+
+
+async def test_join_questions_include_locked_order_and_email_flag(client):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    expected = [
+        ("email", "email", True),
+        ("amount", "text", True),
+        (None, "text", False),
+        (None, "text", False),
+    ]
+
+    by_code = await client.get(
+        "/tournaments/join-questions", params={"join_code": code}
+    )
+    assert by_code.status_code == 200, by_code.text
+    assert by_code.json()["email_required"] is True
+    assert [
+        (q["system_key"], q["kind"], q["required"])
+        for q in by_code.json()["questions"]
+    ] == expected
+
+    by_link = await client.get(f"/join-links/{token}")
+    assert by_link.status_code == 200, by_link.text
+    assert by_link.json()["email_required"] is True
+    assert [
+        (q["system_key"], q["kind"], q["required"])
+        for q in by_link.json()["signup_questions"]
+    ] == expected
+
+
+async def test_overdue_needs_signup_flow_enabled(
+    client, db_session, monkeypatch
+):
+    ah = await admin_headers(client)
+    fake_mail(monkeypatch)
+    off_tid, _ = await make_mail_tournament(client, ah, enabled=False)
+    on_tid, on_token = await make_mail_tournament(client, ah)
+    await _confirmed_account(client, db_session, "Clara", "clara@example.com")
+    amount_id = await _amount_question(client, on_token)
+
+    off_code = (await client.get(f"/tournaments/{off_tid}")).json()["join_code"]
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": off_code,
+            "username": "Clara",
+            "password": PW,
+            "first_name": "C",
+            "last_name": "D",
+            "email": "clara@example.com",
+        },
+    )
+    assert r.status_code == 200, r.text
+    on_code = (await client.get(f"/tournaments/{on_tid}")).json()["join_code"]
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": on_code,
+            "username": "Clara",
+            "password": PW,
+            "first_name": "C",
+            "last_name": "D",
+            "email": "clara@example.com",
+            "answers": [{"question_id": amount_id, "text": "25 €"}],
+        },
+    )
+    assert r.status_code == 200, r.text
+
+    past = datetime.now(timezone.utc) - timedelta(days=8)
+    for tid in (off_tid, on_tid):
+        tournament = await db_session.get(Tournament, uuid.UUID(tid))
+        tournament.payment_deadline_days = 7
+        player = await db_session.scalar(
+            select(TournamentPlayer).where(
+                TournamentPlayer.tournament_id == uuid.UUID(tid)
+            )
+        )
+        player.confirmed_at = past
+    await db_session.commit()
+
+    off_status = (
+        await client.get(f"/tournaments/{off_tid}/payment-status", headers=ah)
+    ).json()
+    on_status = (
+        await client.get(f"/tournaments/{on_tid}/payment-status", headers=ah)
+    ).json()
+    assert off_status[0]["overdue"] is False
+    assert on_status[0]["overdue"] is True
+
+
+async def test_sweep_skips_flow_off_tournament(
+    client, db_session, monkeypatch
+):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=1)
+    mail = fake_mail(monkeypatch)
+    await staged(client, tid, token)
+    await staged(client, tid, token, username="Bea", email="bea@example.com")
+    tournament = await db_session.get(Tournament, uuid.UUID(tid))
+    tournament.capacity = 2
+    tournament.signup_flow_enabled = False
+    await db_session.commit()
+
+    await waitlist.run_sweep(db_session)
+
+    row = await db_session.scalar(
+        select(PendingSignup).where(PendingSignup.username_key == "bea")
+    )
+    assert row.state == WAITLISTED and row.expires_at is None
+    assert len(mail["confirmations"]) == 1
+
+
+async def test_signup_settings_encrypts_password_and_keeps_it(
+    client, db_session
+):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Password Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    resp = await client.put(url, json=_settings_body(), headers=ah)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["password_set"] is True
+    assert "app-pw" not in resp.text
+    get = await client.get(url, headers=ah)
+    assert get.status_code == 200, get.text
+    assert get.json() == resp.json() and "app-pw" not in get.text
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        enc = stored.mail_password_enc
+        assert enc is not None and enc != "app-pw"
+        assert decrypt_secret(enc) == "app-pw"
+        assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_username == "username@example.com"
+        assert stored.mail_port == 465
+
+    no_password = _settings_body()
+    no_password.pop("password")
+    again = await client.put(url, json=no_password, headers=ah)
+    assert again.status_code == 200, again.text
+    assert again.json()["password_set"] is True
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_password_enc == enc
+
+    changed = await client.put(
+        url, json={**no_password, "mail_host": "smtp.example.org"}, headers=ah
+    )
+    assert changed.status_code == 422, changed.text
+    assert changed.json()["detail"].startswith("password:")
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "smtp.example.com"
+        assert stored.mail_password_enc == enc
+
+    changed = await client.put(
+        url,
+        json={
+            **no_password,
+            "mail_address": "other@example.com",
+            "mail_host": "smtp.example.org",
+            "mail_port": 587,
+            "password": "new-pw",
+        },
+        headers=ah,
+    )
+    assert changed.status_code == 200, changed.text
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_host == "smtp.example.org"
+        assert stored.mail_username == "other@example.com"
+        assert stored.mail_port == 587
+        assert decrypt_secret(stored.mail_password_enc) == "new-pw"
+
+
+async def test_signup_settings_trim_address_and_host(client, db_session):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Trim Settings"))["id"]
+    resp = await client.put(
+        f"/tournaments/{tid}/signup-settings",
+        json=_settings_body(
+            mail_address="  club@example.com  ",
+            mail_host="  smtp.example.org  ",
+        ),
+        headers=ah,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["mail_address"] == "club@example.com"
+    assert resp.json()["mail_host"] == "smtp.example.org"
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_username == "club@example.com"
+        assert stored.mail_host == "smtp.example.org"
+
+
+async def test_signup_settings_validates_mail_port(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Port Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    for port in (0, 65536, "465", 465.5, True):
+        bad = await client.put(url, json=_settings_body(mail_port=port), headers=ah)
+        assert bad.status_code == 422, bad.text
+        assert "Port" in bad.text
+
+    for port in (1, 65535):
+        ok = await client.put(url, json=_settings_body(mail_port=port), headers=ah)
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["mail_port"] == port
+
+
+async def test_signup_settings_validates_mail_address_and_host(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Mail Format Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    for address in ("no-at", "a@b@c", "@example.com", "club@"):
+        bad = await client.put(
+            url, json=_settings_body(mail_address=address), headers=ah
+        )
+        assert bad.status_code == 422, bad.text
+        assert "Mailadresse" in bad.json()["detail"]
+
+    for host in ("smtp://smtp.example.com", "smtp.example.com/path", "post eo.de"):
+        bad = await client.put(url, json=_settings_body(mail_host=host), headers=ah)
+        assert bad.status_code == 422, bad.text
+        assert "Host" in bad.json()["detail"]
+
+    minimal = await client.put(
+        url, json=_settings_body(mail_address="a@b"), headers=ah
+    )
+    assert minimal.status_code == 200, minimal.text
+    assert minimal.json()["mail_address"] == "a@b"
+
+
+async def test_signup_settings_reject_partial_and_empty_account(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Partial Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+    ok = await client.put(url, json=_settings_body(), headers=ah)
+    assert ok.status_code == 200, ok.text
+
+    for change in (
+        {"mail_address": ""},
+        {"mail_host": "   "},
+        {"mail_port": None},
+    ):
+        bad = await client.put(url, json=_settings_body(**change), headers=ah)
+        assert bad.status_code == 422, bad.text
+        assert isinstance(bad.json()["detail"], str)
+
+    blank = _settings_body(mail_address="", mail_host="  ", mail_port=None)
+    blank.pop("password")
+    bad = await client.put(url, json=blank, headers=ah)
+    assert bad.status_code == 422, bad.text
+    assert bad.json()["detail"] == "signup_flow_enabled: erst Mailkonto einrichten"
+    get = await client.get(url, headers=ah)
+    assert get.json()["mail_address"] == "username@example.com"
+    assert get.json()["mail_host"] == "smtp.example.com"
+    assert get.json()["mail_port"] == 465
+
+
+async def test_signup_settings_require_password_for_new_account(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "New Account Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    for extra in ({}, {"password": ""}):
+        body = _settings_body()
+        body.pop("password")
+        body.update(extra)
+        bad = await client.put(url, json=body, headers=ah)
+        assert bad.status_code == 422, bad.text
+        assert "Passwort" in bad.json()["detail"]
+    assert (await client.get(url, headers=ah)).json()["enabled"] is False
+
+
+async def test_signup_settings_reject_password_only(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Password Only Settings"))["id"]
+    body = _settings_body(
+        mail_address="", mail_host="   ", mail_port=None, password="app-pw"
+    )
+    bad = await client.put(
+        f"/tournaments/{tid}/signup-settings", json=body, headers=ah
+    )
+    assert bad.status_code == 422, bad.text
+    assert "Passwort" in bad.json()["detail"]
+    async with TestSession() as session:
+        stored = await session.get(Tournament, uuid.UUID(tid))
+        assert stored.mail_password_enc is None
+
+
+async def test_signup_settings_expiry_bounds(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Expiry Settings"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    for hours in (0, 721):
+        bad = await client.put(
+            url, json=_settings_body(confirm_expiry_hours=hours), headers=ah
+        )
+        assert bad.status_code == 422, bad.text
+
+    ok = await client.put(
+        url, json=_settings_body(confirm_expiry_hours=12), headers=ah
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["confirm_expiry_hours"] == 12
+    get = await client.get(url, headers=ah)
+    assert get.json()["confirm_expiry_hours"] == 12

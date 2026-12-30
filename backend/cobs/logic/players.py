@@ -10,13 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cobs.auth.jwt import hash_password
 from cobs.logic.signup import answer_texts
-from cobs.logic.signup_questions import answerable_questions, all_questions
+from cobs.logic.signup_questions import answerable_questions
 from cobs.logic.ws_manager import manager
 from cobs.models.cube import TournamentCube
 from cobs.models.draft import Draft
 from cobs.models.tournament import (
     SignupAnswer,
-    SignupQuestion,
     Tournament,
     TournamentPlayer,
     TournamentStatus,
@@ -71,15 +70,6 @@ async def name_taken_in_tournament(
     return result.first() is not None
 
 
-async def signup_questions(
-    db: AsyncSession, tournament: Tournament
-) -> list[SignupQuestion]:
-    """The questions answered at signup; flag off keeps the legacy behavior."""
-    if tournament.signup_flow_enabled:
-        return await answerable_questions(db, tournament)
-    return await all_questions(db, tournament.id)
-
-
 async def add_player_to_tournament(
     db: AsyncSession,
     tournament: Tournament,
@@ -116,7 +106,7 @@ async def add_player_to_tournament(
     db.add(tp)
     await db.flush()
 
-    questions = await signup_questions(db, tournament)
+    questions = await answerable_questions(db, tournament)
     if checked_texts is not None:
         known = {question.id for question in questions}
         texts = {

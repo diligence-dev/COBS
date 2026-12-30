@@ -17,6 +17,18 @@ from tests.conftest import NAMES, PW
 from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
+async def _answers_for_code(client, code: str) -> list[dict]:
+    info = await client.get(
+        "/tournaments/join-questions", params={"join_code": code}
+    )
+    assert info.status_code == 200, info.text
+    return [
+        {"question_id": question["id"], "text": "x"}
+        for question in info.json()["questions"]
+        if question["system_key"] != "email"
+    ]
+
+
 async def test_waitlisted_row_has_nullable_deadline(db_session):
     row = PendingSignup(
         tournament_id=uuid.uuid4(), username="Anna", username_key="anna",
@@ -31,8 +43,11 @@ async def test_waitlisted_row_has_nullable_deadline(db_session):
 def test_new_columns_and_defaults():
     t, tp, p = Tournament.__table__.c, TournamentPlayer.__table__.c, PendingSignup.__table__.c
     assert t.capacity.nullable and t.capacity.default is None
-    assert t.payment_enabled.default.arg is False
-    assert t.payment_deadline_days.nullable and t.payment_info_de.nullable and t.payment_info_en.nullable
+    assert t.signup_flow_enabled.default.arg is False
+    assert t.payment_deadline_days.nullable
+    assert t.completion_subject.nullable and t.completion_body.nullable
+    for dropped in ("require_email", "payment_enabled", "payment_info_de", "payment_info_en"):
+        assert dropped not in t
     assert tp.paid.default.arg is False and tp.confirmed_at.nullable
     assert p.state.default.arg == CONFIRMING and p.state.nullable is False
 
@@ -176,7 +191,8 @@ async def test_confirmed_account_at_capacity_is_waitlisted(client, db_session, m
     headers = await _confirmed_account(client, db_session, "Player", "that@example.com")
     code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
     r = await client.post("/tournaments/join-by-code", headers=headers,
-                          json={"join_code": code, "email": "that@example.com"})
+                          json={"join_code": code, "email": "that@example.com",
+                                "answers": await _answers_for_code(client, code)})
     assert r.status_code == 202 and r.json()["expires_at"] is None
     row = (await db_session.execute(select(PendingSignup).where(
         PendingSignup.username_key == "player"))).scalar_one()
@@ -193,7 +209,8 @@ async def test_confirmed_account_with_free_seat_joins_instantly(client, db_sessi
     code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
     r = await client.post("/tournaments/join", json={
         "join_code": code, "username": "Player", "password": PW,
-        "first_name": "A", "last_name": "B", "email": "that@example.com"})
+        "first_name": "A", "last_name": "B", "email": "that@example.com",
+        "answers": await _answers_for_code(client, code)})
     assert r.status_code == 200 and "access_token" in r.json()
     rows = (await db_session.execute(select(PendingSignup))).scalars().all()
     assert [row.username_key for row in rows] == ["anna"]
@@ -310,61 +327,6 @@ async def test_drop_frees_a_seat_and_sweep_promotes(client, db_session, monkeypa
     assert [m["to"] for m in mail["completions"]] == ["anna@example.com"]
 
 
-async def test_payment_settings_require_all_fields_when_enabled(client):
-    ah = await admin_headers(client)
-    tid, _ = await make_mail_tournament(client, ah)
-    put = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
-                           json={"enabled": True, "deadline_days": None,
-                                 "info_de": "", "info_en": ""})
-    assert put.status_code == 422
-    assert put.json()["detail"] == "payment_enabled: erst Zahlungsfrist und beide Texte setzen"
-    ok = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
-                          json={"enabled": True, "deadline_days": 7,
-                                "info_de": "Überweise 10€ an den Verein.",
-                                "info_en": "Transfer 10 EUR to the club."})
-    assert ok.status_code == 200 and ok.json()["enabled"] is True
-    get = await client.get(f"/tournaments/{tid}/payment-settings", headers=ah)
-    assert get.json()["deadline_days"] == 7
-
-
-async def test_disabling_payment_keeps_values(client):
-    ah = await admin_headers(client)
-    tid, _ = await make_mail_tournament(client, ah)
-    values = {
-        "deadline_days": 7,
-        "info_de": "Überweise 10€ an den Verein.",
-        "info_en": "Transfer 10 EUR to the club.",
-    }
-    enabled = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
-                               json={"enabled": True, **values})
-    assert enabled.status_code == 200
-    disabled = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
-                                json={"enabled": False, **values})
-    assert disabled.status_code == 200 and disabled.json()["enabled"] is False
-    bare = await client.put(f"/tournaments/{tid}/payment-settings", headers=ah,
-                            json={"enabled": False})
-    assert bare.status_code == 422
-    get = await client.get(f"/tournaments/{tid}/payment-settings", headers=ah)
-    assert get.status_code == 200
-    assert get.json() == {"enabled": False, **values}
-
-
-async def test_capacity_requires_email(client):
-    ah = await admin_headers(client)
-    created = await client.post("/tournaments", json={"name": "No Mail"}, headers=ah)
-    assert created.status_code == 201
-    tid = created.json()["id"]
-    r = await client.patch(f"/tournaments/{tid}", headers=ah, json={"capacity": 5})
-    assert r.status_code == 422
-    assert r.json()["detail"] == "capacity: braucht aktivierte Mailbestätigung"
-
-    mail_tid, _ = await make_mail_tournament(client, ah)
-    r = await client.patch(f"/tournaments/{mail_tid}", headers=ah,
-                           json={"require_email": True, "capacity": 5})
-    assert r.status_code == 200
-    assert r.json()["capacity"] == 5
-
-
 async def test_capacity_is_public(client):
     ah = await admin_headers(client)
     tid, _ = await make_mail_tournament(client, ah, capacity=5)
@@ -399,19 +361,20 @@ async def test_confirmed_at_is_set_on_every_join(client, db_session, monkeypatch
         TournamentPlayer.tournament_id == uuid.UUID(mail_tid)))
     assert tp.confirmed_at is not None
 
-    # instant path: a require_email event with a confirmed account and a free seat
+    # instant path: an enabled event with a confirmed account and a free seat
     instant_tid, _ = await make_mail_tournament(client, ah, capacity=2)
     await _confirmed_account(client, db_session, "Player", "that@example.com")
     code = (await client.get(f"/tournaments/{instant_tid}")).json()["join_code"]
     r = await client.post("/tournaments/join", json={
         "join_code": code, "username": "Player", "password": PW,
-        "first_name": "A", "last_name": "B", "email": "that@example.com"})
+        "first_name": "A", "last_name": "B", "email": "that@example.com",
+        "answers": await _answers_for_code(client, code)})
     assert r.status_code == 200 and "access_token" in r.json()
     tp = await db_session.scalar(select(TournamentPlayer).where(
         TournamentPlayer.tournament_id == uuid.UUID(instant_tid)))
     assert tp.confirmed_at is not None
 
-    # plain path: an event without require_email
+    # plain path: an event with the signup flow off
     created = await client.post("/tournaments", json={"name": "Plain"}, headers=ah)
     assert created.status_code == 201
     plain_tid = created.json()["id"]
@@ -424,8 +387,8 @@ async def test_confirmed_at_is_set_on_every_join(client, db_session, monkeypatch
     assert tp.confirmed_at is not None
 
 
-async def _pay_tournament_player(client, db_session, ah, monkeypatch, *, payment):
-    tid, token = await make_mail_tournament(client, ah, capacity=5, payment=payment)
+async def _pay_tournament_player(client, db_session, ah, monkeypatch):
+    tid, token = await make_mail_tournament(client, ah, capacity=5)
     mail = fake_mail(monkeypatch)
     await staged(client, tid, token)
     r = await client.post(f"/signup-confirmations/{mail['confirmations'][-1]['token']}")
@@ -438,8 +401,7 @@ async def _pay_tournament_player(client, db_session, ah, monkeypatch, *, payment
 
 async def test_payment_status_lists_and_computes_overdue(client, db_session, monkeypatch):
     ah = await admin_headers(client)
-    tid, tp = await _pay_tournament_player(
-        client, db_session, ah, monkeypatch, payment=True)
+    tid, tp = await _pay_tournament_player(client, db_session, ah, monkeypatch)
     status = (await client.get(f"/tournaments/{tid}/payment-status", headers=ah)).json()
     assert status[0]["tp_id"] == str(tp.id)
     assert status[0]["username"] == "Anna"
@@ -455,10 +417,30 @@ async def test_payment_status_lists_and_computes_overdue(client, db_session, mon
     assert missing.status_code == 404
 
 
-async def test_overdue_needs_payment_enabled(client, db_session, monkeypatch):
+async def test_overdue_needs_signup_flow_enabled(client, db_session):
     ah = await admin_headers(client)
-    tid, _ = await _pay_tournament_player(
-        client, db_session, ah, monkeypatch, payment=False)
+    tid, _ = await make_mail_tournament(client, ah, enabled=False)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+    r = await client.post(
+        "/tournaments/join",
+        json={
+            "join_code": code,
+            "username": "Legacy",
+            "password": PW,
+            "first_name": "A",
+            "last_name": "B",
+        },
+    )
+    assert r.status_code == 200, r.text
+    tournament = await db_session.get(Tournament, uuid.UUID(tid))
+    tournament.payment_deadline_days = 7
+    player = await db_session.scalar(
+        select(TournamentPlayer).where(
+            TournamentPlayer.tournament_id == uuid.UUID(tid)
+        )
+    )
+    player.confirmed_at = datetime.now(timezone.utc) - timedelta(days=8)
+    await db_session.commit()
     status = (await client.get(f"/tournaments/{tid}/payment-status", headers=ah)).json()
     assert status[0]["paid"] is False and status[0]["overdue"] is False
 
