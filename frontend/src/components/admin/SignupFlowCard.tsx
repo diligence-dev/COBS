@@ -46,10 +46,6 @@ export function SignupFlowCard({
 
   const trimmedAddress = address.trim();
   const trimmedHost = host.trim();
-  const addressParts = trimmedAddress.split("@");
-  const validAddress = addressParts.length === 2 && addressParts[0] !== "" && addressParts[1] !== "";
-  const validHost = trimmedHost !== "" && !trimmedHost.includes("://")
-    && !trimmedHost.includes("/") && !/\s/.test(trimmedHost);
   const emptyPort = typeof port === "string" && port.trim() === "";
   const numericPort = typeof port === "number" ? port : Number(port);
   const validPort = !emptyPort && Number.isInteger(numericPort)
