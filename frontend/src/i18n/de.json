@@ -409,7 +409,17 @@
     "paymentSaveFailed": "Zahlungseinstellungen konnten nicht gespeichert werden.",
     "playerPaid": "Bezahlt",
     "playerPaymentDue": "Bezahlung bis",
-    "playerOverdue": "Überfällig"
+    "playerOverdue": "Überfällig",
+    "signupFlowTitle": "Anmeldung mit Mail, Fragen & Bezahlung",
+    "signupFlowEnabled": "Mailbestätigung, Fragen und Bezahlung aktivieren",
+    "signupFlowHint": "Aus: einfache Anmeldung ohne Fragen, Mails und Bezahlung.",
+    "signupFlowSaved": "Anmeldefunktionen gespeichert.",
+    "signupFlowSaveFailed": "Anmeldefunktionen konnten nicht gespeichert werden.",
+    "signupFlowPaymentDetailsMissing": "Bitte {payment_details} durch die echten Zahlungsdaten ersetzen.",
+    "completionSubject": "Betreff der Bestätigungsmail",
+    "completionBody": "Text der Bestätigungsmail",
+    "completionHint": "Platzhalter: {name}, {event}, {amount}, {deadline}. {payment_details} vor dem Speichern durch die Zahlungsdaten ersetzen. Links (https://...) werden automatisch verlinkt.",
+    "signupQuestionLocked": "Pflichtfrage (nicht löschbar)"
   },
   "team": {
     "title": "Team",

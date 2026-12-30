@@ -11,7 +11,7 @@ export interface Tournament {
   cube_count: number;
   area_id: string;
   area_name: string;
-  require_email: boolean;
+  signup_flow_enabled: boolean;
   confirm_expiry_hours: number;
   capacity: number | null;
 }
@@ -41,6 +41,8 @@ export interface SignupQuestion {
   help_en: string;
   required: boolean;
   options: SignupQuestionOption[];
+  /** Locked rows use "email" or "amount"; regular questions have null. */
+  system_key?: "email" | "amount" | null;
 }
 
 /** One answer sent with a signup. */
@@ -161,20 +163,32 @@ export interface WaitlistEntry {
   created_at: string;
 }
 
-/** GET/PUT /tournaments/{id}/mail-settings; the password itself is write-only. */
-export interface MailSettings {
-  port: number | null;
-  address: string | null;
-  host: string | null;
+/** GET /tournaments/{id}/signup-settings; the password itself is write-only. */
+export interface SignupSettings {
+  enabled: boolean;
+  mail_address: string | null;
+  mail_host: string | null;
+  mail_port: number | null;
   password_set: boolean;
+  confirm_expiry_hours: number;
+  capacity: number | null;
+  payment_deadline_days: number | null;
+  subject: string;
+  body: string;
 }
 
-/** GET/PUT /tournaments/{id}/payment-settings. */
-export interface PaymentSettings {
+/** PUT /tournaments/{id}/signup-settings; `enabled: false` only flips the flag. */
+export interface SignupSettingsUpdate {
   enabled: boolean;
-  deadline_days: number | null;
-  info_de: string | null;
-  info_en: string | null;
+  mail_address?: string | null;
+  mail_host?: string | null;
+  mail_port?: number | null;
+  password?: string;
+  confirm_expiry_hours?: number | null;
+  capacity?: number | null;
+  payment_deadline_days?: number | null;
+  subject?: string | null;
+  body?: string | null;
 }
 
 /** GET /tournaments/{id}/payment-status: one player's payment state. */

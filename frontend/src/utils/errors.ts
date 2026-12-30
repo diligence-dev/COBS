@@ -98,6 +98,7 @@ const SERVER_MESSAGES: Rule[] = [
   { pattern: /^Gäste können keine Cubes besitzen$/, key: "errors.server.guestNoCube" },
   { pattern: /^Bitte alle Anmeldefragen beantworten$/, key: "errors.server.signupAnswersMissing" },
   { pattern: /^payment_enabled: erst Zahlungsfrist und beide Texte setzen$/, key: "adminTournament.paymentSaveFailed" },
+  { pattern: /^\{payment_details\}: durch echte Zahlungsdaten ersetzen$/, key: "adminTournament.signupFlowPaymentDetailsMissing" },
   { pattern: /^Bitte eine gültige E-Mail-Adresse angeben$/, key: "errors.server.signupEmailInvalid" },
   { pattern: /^Ungültige Auswahl$/, key: "errors.server.signupOptionInvalid" },
   { pattern: /^Frage mit Antworten würde gelöscht$/, key: "errors.server.signupQuestionAnswered" },
