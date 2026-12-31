@@ -18,7 +18,7 @@ from cobs.logic.players import (
 from cobs.logic.signup_links import is_expired
 from cobs.logic.signup_questions import amount_answer_for_player
 from cobs.models.pending import PendingSignup
-from cobs.models.tournament import Tournament
+from cobs.models.tournament import Tournament, TournamentStatus
 from cobs.models.user import User
 from cobs.routes.auth import find_user_by_login_name
 from cobs.schemas.signup import ConfirmResponse
@@ -116,14 +116,19 @@ async def confirm_signup(
         raise
     if created:
         await broadcast_player_joined(tournament_id, player)
-        if pay_deadline is not None:
+        voting = (
+            tournament.signup_flow_enabled
+            and tournament.status == TournamentStatus.VOTING
+        )
+        if tournament.signup_flow_enabled and (pay_deadline is not None or voting):
             background.add_task(
-                mail.try_send_completion,
+                mail.try_send_new_player_mails,
                 tournament,
                 to=email,
                 username=username,
                 amount=amount,
                 pay_deadline=pay_deadline,
+                voting=voting,
             )
 
     return ConfirmResponse(

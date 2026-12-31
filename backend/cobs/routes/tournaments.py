@@ -368,6 +368,7 @@ async def get_tournament(
 async def update_tournament(
     tournament_id: uuid.UUID,
     body: TournamentUpdate,
+    background: BackgroundTasks,
     user: User = Depends(require_tournament_manager),
     db: AsyncSession = Depends(get_db),
 ):
@@ -397,6 +398,7 @@ async def update_tournament(
                 detail="max_rounds darf nicht kleiner sein als die Zahl bereits erzeugter Drafts",
             )
 
+    previous_status = tournament.status
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(tournament, field, value)
 
@@ -406,6 +408,29 @@ async def update_tournament(
 
     if body.status:
         await manager.broadcast(str(tournament_id), "status_changed", {"status": tournament.status.value})
+
+    if (
+        previous_status != TournamentStatus.VOTING
+        and tournament.status == TournamentStatus.VOTING
+        and tournament.signup_flow_enabled
+    ):
+        result = await db.execute(
+            select(User.email, User.username)
+            .join(TournamentPlayer, TournamentPlayer.user_id == User.id)
+            .where(
+                TournamentPlayer.tournament_id == tournament.id,
+                TournamentPlayer.dropped.is_(False),
+                User.email.is_not(None),
+                User.email != "",
+            )
+        )
+        for email, username in result.all():
+            background.add_task(
+                mail.try_send_voting,
+                tournament,
+                to=email,
+                username=username,
+            )
 
     player_count = await db.scalar(
         select(func.count()).where(TournamentPlayer.tournament_id == tournament.id)
@@ -537,14 +562,19 @@ async def join_tournament(
 
     if created:
         await broadcast_player_joined(tournament_id, tp)
-        if pay_deadline is not None:
+        voting = (
+            tournament.signup_flow_enabled
+            and tournament.status == TournamentStatus.VOTING
+        )
+        if tournament.signup_flow_enabled and (pay_deadline is not None or voting):
             background.add_task(
-                mail.try_send_completion,
+                mail.try_send_new_player_mails,
                 tournament,
                 to=user.email or "",
                 username=user.username,
                 amount=amount,
                 pay_deadline=pay_deadline,
+                voting=voting,
             )
     token = create_access_token(str(user_id))
     return TokenResponse(access_token=token, user_id=user_id)
@@ -603,14 +633,19 @@ async def join_tournament_authenticated(
 
     if created:
         await broadcast_player_joined(tournament_id, tp)
-        if pay_deadline is not None:
+        voting = (
+            tournament.signup_flow_enabled
+            and tournament.status == TournamentStatus.VOTING
+        )
+        if tournament.signup_flow_enabled and (pay_deadline is not None or voting):
             background.add_task(
-                mail.try_send_completion,
+                mail.try_send_new_player_mails,
                 tournament,
                 to=user.email or "",
                 username=user.username,
                 amount=amount,
                 pay_deadline=pay_deadline,
+                voting=voting,
             )
     return {"ok": True, "tournament_id": str(tournament_id)}
 

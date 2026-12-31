@@ -84,14 +84,19 @@ async def _join_account(
     await db.commit()
     if created:
         await broadcast_player_joined(tournament_id, tp)
-        if pay_deadline is not None:
+        voting = (
+            tournament.signup_flow_enabled
+            and tournament.status == TournamentStatus.VOTING
+        )
+        if tournament.signup_flow_enabled and (pay_deadline is not None or voting):
             background.add_task(
-                mail.try_send_completion,
+                mail.try_send_new_player_mails,
                 tournament,
                 to=user.email or "",
                 username=user.username,
                 amount=amount,
                 pay_deadline=pay_deadline,
+                voting=voting,
             )
     return tournament_id
 
