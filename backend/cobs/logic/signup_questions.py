@@ -30,6 +30,7 @@ _AMOUNT_DEFAULTS = {
     "text_en": "Contribution",
     "help_de": "",
     "help_en": "",
+    "prefill": "25€",
 }
 _SYSTEM_KEYS = (SYSTEM_EMAIL, SYSTEM_AMOUNT)
 
@@ -64,6 +65,7 @@ async def ensure_locked_questions(
                 text_en=defaults["text_en"],
                 help_de=defaults["help_de"],
                 help_en=defaults["help_en"],
+                prefill=defaults.get("prefill"),
             )
             db.add(question)
         question.kind = defaults["kind"]

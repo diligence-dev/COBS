@@ -212,6 +212,10 @@ class SignupQuestionInput(BaseModel):
     options: Annotated[
         list[SignupQuestionOptionInput], Field(max_length=MAX_SIGNUP_OPTIONS)
     ] = []
+    prefill: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def answerable(self) -> "SignupQuestionInput":
@@ -241,6 +245,7 @@ class SignupQuestionResponse(BaseModel):
     help_en: str
     required: bool
     options: list[SignupQuestionOption]
+    prefill: str | None = None
 
     model_config = {"from_attributes": True}
 

@@ -204,6 +204,12 @@ def test_mail_migration_from_production_head(monkeypatch):
         "AND column_name = 'system_key'"
     ) == [1]
     assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND column_name = 'prefill' AND is_nullable = 'YES' "
+        "AND character_maximum_length = 200"
+    ) == [1]
+    assert q(
         "SELECT count(*) FROM information_schema.table_constraints "
         "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
         "AND constraint_name = 'uq_signup_question_system_key'"
@@ -337,3 +343,49 @@ def test_mail_migration_from_production_head(monkeypatch):
     command.upgrade(cfg, "head")
     assert q("SELECT username FROM users") == ["existing"]
     assert q("SELECT confirm_expiry_hours FROM tournaments") == [48]
+
+
+def test_amount_prefill_migration_backfills_existing_questions(monkeypatch):
+    monkeypatch.setattr(settings, "database_url", PG_URL)
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+
+    _run([("DROP SCHEMA public CASCADE", {}), ("CREATE SCHEMA public", {})])
+    command.upgrade(cfg, "d5e6f7a8b9c0")
+
+    area_id = q("SELECT id::text FROM areas WHERE is_default")[0]
+    ids = {name: str(uuid.uuid4()) for name in ("tournament", "amount", "other")}
+    _run([
+        (
+            "INSERT INTO tournaments (id, name, status, join_code, max_rounds, "
+            "join_token, area_id) VALUES (:id, 'Existing', 'SETUP', "
+            "'PFILL001', 3, 'prefill-token', :area)",
+            {"id": ids["tournament"], "area": area_id},
+        ),
+        (
+            "INSERT INTO tournament_signup_questions (id, tournament_id, position, "
+            "system_key, text_de, text_en) "
+            "VALUES (:id, :t, 0, 'amount', 'Beitrag', 'Contribution')",
+            {"id": ids["amount"], "t": ids["tournament"]},
+        ),
+        (
+            "INSERT INTO tournament_signup_questions (id, tournament_id, position, "
+            "text_de, text_en) VALUES (:id, :t, 1, 'Frage', 'Question')",
+            {"id": ids["other"], "t": ids["tournament"]},
+        ),
+    ])
+
+    command.upgrade(cfg, "head")
+    assert q(
+        "SELECT prefill FROM tournament_signup_questions "
+        "WHERE system_key = 'amount'"
+    ) == ["25€"]
+    assert q(
+        "SELECT prefill FROM tournament_signup_questions WHERE system_key IS NULL"
+    ) == [None]
+
+    command.downgrade(cfg, "d5e6f7a8b9c0")
+    assert q(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name = 'tournament_signup_questions' "
+        "AND column_name = 'prefill'"
+    ) == [0]

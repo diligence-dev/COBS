@@ -153,6 +153,7 @@ class SignupQuestion(Base):
     required: Mapped[bool] = mapped_column(Boolean, default=True)
     # [{"de": ..., "en": ...}]; only used by kind "checkboxes".
     options: Mapped[list] = mapped_column(JSON, default=list)
+    prefill: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     tournament: Mapped["Tournament"] = relationship(back_populates="signup_questions")
 

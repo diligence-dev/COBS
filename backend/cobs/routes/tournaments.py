@@ -35,6 +35,7 @@ from cobs.logic.players import (
 )
 from cobs.logic.secrets import encrypt_secret
 from cobs.logic.signup_questions import (
+    SYSTEM_AMOUNT,
     all_questions,
     amount_answer_for_player,
     ensure_locked_questions,
@@ -696,6 +697,10 @@ async def set_signup_questions(
             question.text_en = data.text_en
             question.help_de = data.help_de
             question.help_en = data.help_en
+            if question.system_key == SYSTEM_AMOUNT:
+                question.prefill = data.prefill or None
+            else:
+                question.prefill = None
         else:
             question.position = position
             question.kind = data.kind
@@ -705,6 +710,7 @@ async def set_signup_questions(
             question.help_en = data.help_en
             question.required = data.required
             question.options = [option.model_dump() for option in data.options]
+            question.prefill = None
     to_delete = [
         question for question in existing.values() if question.system_key is None
     ]
