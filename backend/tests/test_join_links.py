@@ -293,6 +293,15 @@ class TestAccounts:
             f"/join-links/{token}/account", json={"username": " Neu ", "password": PW, **NAMES}
         )
         assert r.status_code == 200, r.text
+        assert set(r.json()) == {
+            "access_token",
+            "token_type",
+            "user_id",
+            "tournament_id",
+            "completion_mail_sent",
+        }
+        assert r.json()["tournament_id"] == tid
+        assert r.json()["completion_mail_sent"] is False
         me = (await client.get("/auth/me", headers=_bearer(r.json()["access_token"]))).json()
         assert me["username"] == "Neu" and me["is_guest"] is False
         players = (await client.get(f"/tournaments/{tid}")).json()["players"]
@@ -349,7 +358,10 @@ class TestAccounts:
         r = await client.post(
             f"/join-links/{token}/me", headers=_bearer(r.json()["access_token"])
         )
-        assert r.status_code == 200 and r.json() == {"tournament_id": tid}
+        assert r.status_code == 200 and r.json() == {
+            "tournament_id": tid,
+            "completion_mail_sent": False,
+        }
 
         late = await _register(client, "Spät")
         r = await client.post(f"/join-links/{token}/me", headers=late)
@@ -366,7 +378,10 @@ class TestAccounts:
         for _ in range(2):
             r = await client.post(f"/join-links/{token}/me", headers=ph)
             assert r.status_code == 200, r.text
-            assert r.json() == {"tournament_id": tid}
+            assert r.json() == {
+                "tournament_id": tid,
+                "completion_mail_sent": False,
+            }
         players = (await client.get(f"/tournaments/{tid}")).json()["players"]
         assert [p["username"] for p in players] == ["Konto"]
         mine = (await client.get("/tournaments/mine", headers=ph)).json()
@@ -411,7 +426,11 @@ class TestJoinCodePaths:
         ph = await _register(client, "Konto")
         r = await client.post("/tournaments/join-by-code", json={"join_code": code}, headers=ph)
         assert r.status_code == 200, r.text
-        assert r.json() == {"ok": True, "tournament_id": tid}
+        assert r.json() == {
+            "ok": True,
+            "tournament_id": tid,
+            "completion_mail_sent": False,
+        }
         r = await client.post("/tournaments/join-by-code", json={"join_code": code}, headers=ph)
         assert r.status_code == 200
         assert len((await client.get(f"/tournaments/{tid}")).json()["players"]) == 10

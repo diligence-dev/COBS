@@ -70,5 +70,21 @@ class PendingSignupInfo(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class JoinTokenResponse(TokenResponse):
+    tournament_id: uuid.UUID
+    completion_mail_sent: bool = False
+
+
+class JoinDoneResponse(BaseModel):
+    tournament_id: uuid.UUID
+    completion_mail_sent: bool = False
+
+
+class JoinByCodeResponse(JoinDoneResponse):
+    ok: bool = True
+
+
 class ConfirmResponse(TokenResponse):
     tournament_id: uuid.UUID
+    email: str
+    completion_mail_sent: bool = False

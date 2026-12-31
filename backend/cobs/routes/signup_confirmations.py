@@ -135,4 +135,6 @@ async def confirm_signup(
         access_token=create_access_token(str(user_id)),
         user_id=user_id,
         tournament_id=tournament_id,
+        email=email,
+        completion_mail_sent=pay_deadline is not None,
     )

@@ -40,7 +40,11 @@ from cobs.schemas.join_link import (
     JoinLinkInfo,
     LoggedInJoinRequest,
 )
-from cobs.schemas.signup import PendingSignupResponse
+from cobs.schemas.signup import (
+    JoinDoneResponse,
+    JoinTokenResponse,
+    PendingSignupResponse,
+)
 from cobs.schemas.tournament import AnswersBody, JoinCheckResponse, SignupAnswerInput
 
 router = APIRouter(prefix="/join-links/{token}", tags=["join-links"])
@@ -62,9 +66,9 @@ async def _join_account(
     user: User,
     answers: list[SignupAnswerInput],
     background: BackgroundTasks,
-) -> uuid.UUID:
+) -> tuple[uuid.UUID, bool]:
     """Let an account join (idempotent); commits and announces a new player.
-    Returns the tournament id."""
+    Returns the tournament id and whether the completion mail was scheduled."""
     try:
         await check_join(db, tournament, user, require_open=True)
     except HTTPException:
@@ -72,13 +76,14 @@ async def _join_account(
         raise
     tp, created = await add_player_to_tournament(db, tournament, user, answers)
     tournament_id = tournament.id
-    amount = ""
-    pay_deadline = None
-    if (
+    completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
         and tournament.payment_deadline_days is not None
-    ):
+    )
+    amount = ""
+    pay_deadline = None
+    if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
         pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
@@ -98,7 +103,7 @@ async def _join_account(
                 pay_deadline=pay_deadline,
                 voting=voting,
             )
-    return tournament_id
+    return tournament_id, completion_mail_sent
 
 
 @router.get("", response_model=JoinLinkInfo)
@@ -173,7 +178,11 @@ async def join_as_guest(
     )
 
 
-@router.post("/guests/check", response_model=JoinCheckResponse)
+@router.post(
+    "/guests/check",
+    response_model=JoinCheckResponse,
+    response_model_exclude_none=True,
+)
 async def guest_check(
     token: str,
     body: GuestJoinRequest,
@@ -218,7 +227,7 @@ async def guest_session(
     )
 
 
-@router.post("/account", response_model=TokenResponse)
+@router.post("/account", response_model=JoinTokenResponse)
 async def join_with_account(
     token: str,
     body: AccountJoinRequest,
@@ -257,13 +266,22 @@ async def join_with_account(
         db, body.username, body.password, body.first_name, body.last_name
     )
     user_id = user.id
-    await _join_account(db, tournament, user, body.answers, background)
-    return TokenResponse(
-        access_token=create_access_token(str(user_id)), user_id=user_id
+    tournament_id, completion_mail_sent = await _join_account(
+        db, tournament, user, body.answers, background
+    )
+    return JoinTokenResponse(
+        access_token=create_access_token(str(user_id)),
+        user_id=user_id,
+        tournament_id=tournament_id,
+        completion_mail_sent=completion_mail_sent,
     )
 
 
-@router.post("/account/check", response_model=JoinCheckResponse)
+@router.post(
+    "/account/check",
+    response_model=JoinCheckResponse,
+    response_model_exclude_none=True,
+)
 async def account_check(
     token: str,
     body: AccountJoinRequest,
@@ -271,33 +289,41 @@ async def account_check(
 ):
     """Apply the rules of /account before the signup questions are answered;
     a new account is rolled back."""
+    email = None
     try:
         tournament = await _load(token, db)
         user = await resolve_account(
             db, body.username, body.password, body.first_name, body.last_name
         )
+        if user.email_confirmed_at is not None:
+            email = user.email
         already_joined = await check_join(db, tournament, user, require_open=True)
     finally:
         await db.rollback()
-    return JoinCheckResponse(already_joined=already_joined)
+    return JoinCheckResponse(already_joined=already_joined, email=email)
 
 
-@router.post("/me/check", response_model=JoinCheckResponse)
+@router.post(
+    "/me/check",
+    response_model=JoinCheckResponse,
+    response_model_exclude_none=True,
+)
 async def me_check(
     token: str,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Apply the rules of /me before the signup questions are answered."""
+    email = user.email if user.email_confirmed_at is not None else None
     try:
         tournament = await _load(token, db)
         already_joined = await check_join(db, tournament, user, require_open=True)
     finally:
         await db.rollback()
-    return JoinCheckResponse(already_joined=already_joined)
+    return JoinCheckResponse(already_joined=already_joined, email=email)
 
 
-@router.post("/me")
+@router.post("/me", response_model=JoinDoneResponse)
 async def join_logged_in(
     token: str,
     background: BackgroundTasks,
@@ -324,5 +350,10 @@ async def join_logged_in(
                 email=row.email, expires_at=row.expires_at
             ).model_dump(mode="json"),
         )
-    tournament_id = await _join_account(db, tournament, user, body.answers, background)
-    return {"tournament_id": str(tournament_id)}
+    tournament_id, completion_mail_sent = await _join_account(
+        db, tournament, user, body.answers, background
+    )
+    return JoinDoneResponse(
+        tournament_id=tournament_id,
+        completion_mail_sent=completion_mail_sent,
+    )

@@ -60,6 +60,8 @@ from cobs.routes.auth import find_user_by_login_name, validate_new_account
 from cobs.schemas.auth import TokenResponse
 from cobs.schemas.join_link import JoinLinkToken
 from cobs.schemas.signup import (
+    JoinByCodeResponse,
+    JoinTokenResponse,
     PendingSignupInfo,
     PendingSignupResponse,
     SignupSettings,
@@ -242,13 +244,18 @@ async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.post("/join-check", response_model=JoinCheckResponse)
+@router.post(
+    "/join-check",
+    response_model=JoinCheckResponse,
+    response_model_exclude_none=True,
+)
 async def join_check(body: JoinCheckRequest, db: AsyncSession = Depends(get_db)):
     """Apply the rules of /join before the signup questions are answered.
 
     A new account would only be created by the join itself, so the row the
     check creates is rolled back; an existing account has its password checked.
     """
+    email = None
     try:
         result = await db.execute(
             select(Tournament).where(Tournament.join_code == body.join_code.upper())
@@ -262,21 +269,28 @@ async def join_check(body: JoinCheckRequest, db: AsyncSession = Depends(get_db))
         user = await resolve_account(
             db, body.username, body.password, body.first_name, body.last_name
         )
+        if user.email_confirmed_at is not None:
+            email = user.email
         already_joined = await check_join(
             db, tournament, user, require_open=tournament.is_casual
         )
     finally:
         await db.rollback()
-    return JoinCheckResponse(already_joined=already_joined)
+    return JoinCheckResponse(already_joined=already_joined, email=email)
 
 
-@router.post("/join-by-code-check", response_model=JoinCheckResponse)
+@router.post(
+    "/join-by-code-check",
+    response_model=JoinCheckResponse,
+    response_model_exclude_none=True,
+)
 async def join_by_code_check(
     body: JoinByCodeRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Apply the rules of /join-by-code before the signup questions are answered."""
+    email = user.email if user.email_confirmed_at is not None else None
     try:
         result = await db.execute(
             select(Tournament).where(Tournament.join_code == body.join_code.upper())
@@ -292,7 +306,7 @@ async def join_by_code_check(
         )
     finally:
         await db.rollback()
-    return JoinCheckResponse(already_joined=already_joined)
+    return JoinCheckResponse(already_joined=already_joined, email=email)
 
 
 @router.get("/{tournament_id}", response_model=TournamentDetailResponse)
@@ -501,7 +515,7 @@ async def _check_casual_registration(
         raise
 
 
-@router.post("/join", response_model=TokenResponse)
+@router.post("/join", response_model=JoinTokenResponse)
 async def join_tournament(
     body: JoinTournamentRequest,
     background: BackgroundTasks,
@@ -549,13 +563,14 @@ async def join_tournament(
     await _check_casual_registration(db, tournament, user)
     tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id, user_id = tournament.id, user.id
-    amount = ""
-    pay_deadline = None
-    if (
+    completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
         and tournament.payment_deadline_days is not None
-    ):
+    )
+    amount = ""
+    pay_deadline = None
+    if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
         pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
@@ -577,10 +592,15 @@ async def join_tournament(
                 voting=voting,
             )
     token = create_access_token(str(user_id))
-    return TokenResponse(access_token=token, user_id=user_id)
+    return JoinTokenResponse(
+        access_token=token,
+        user_id=user_id,
+        tournament_id=tournament_id,
+        completion_mail_sent=completion_mail_sent,
+    )
 
 
-@router.post("/join-by-code", status_code=200)
+@router.post("/join-by-code", response_model=JoinByCodeResponse, status_code=200)
 async def join_tournament_authenticated(
     body: JoinByCodeRequest,
     background: BackgroundTasks,
@@ -620,13 +640,14 @@ async def join_tournament_authenticated(
     await _check_casual_registration(db, tournament, user)
     tp, created = await add_player_to_tournament(db, tournament, user, body.answers)
     tournament_id = tournament.id
-    amount = ""
-    pay_deadline = None
-    if (
+    completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
         and tournament.payment_deadline_days is not None
-    ):
+    )
+    amount = ""
+    pay_deadline = None
+    if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
         pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
     await db.commit()
@@ -647,7 +668,56 @@ async def join_tournament_authenticated(
                 pay_deadline=pay_deadline,
                 voting=voting,
             )
-    return {"ok": True, "tournament_id": str(tournament_id)}
+    return JoinByCodeResponse(
+        tournament_id=tournament_id,
+        completion_mail_sent=completion_mail_sent,
+    )
+
+
+@router.post("/{tournament_id}/players/me/resend-completion", status_code=204)
+async def resend_completion_mail(
+    tournament_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Send the caller their completion mail again, synchronously."""
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    tp = await db.scalar(
+        select(TournamentPlayer).where(
+            TournamentPlayer.tournament_id == tournament_id,
+            TournamentPlayer.user_id == user.id,
+        )
+    )
+    if tp is None:
+        raise HTTPException(
+            status_code=404, detail="Not a participant in this tournament"
+        )
+    if (
+        not tournament.signup_flow_enabled
+        or tournament.payment_deadline_days is None
+        or tp.confirmed_at is None
+        or not user.email
+    ):
+        raise HTTPException(
+            status_code=400, detail="Bestätigungsmail nicht verfügbar"
+        )
+    amount = await amount_answer_for_player(db, tournament_id, tp.id)
+    pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
+    try:
+        await mail.send_completion(
+            tournament,
+            to=user.email,
+            username=user.username,
+            amount=amount,
+            pay_deadline=pay_deadline,
+        )
+    except RuntimeError:
+        raise HTTPException(
+            status_code=502, detail="Die Mail konnte nicht verschickt werden."
+        )
+    return Response(status_code=204)
 
 
 @router.get("/{tournament_id}/join-link", response_model=JoinLinkToken)

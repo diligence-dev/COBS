@@ -180,6 +180,7 @@ class JoinCheckResponse(BaseModel):
     """A join would succeed; True if the user already is a player."""
 
     already_joined: bool
+    email: str | None = None
 
 
 class SignupQuestionOption(BaseModel):
