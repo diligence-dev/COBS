@@ -1,4 +1,5 @@
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -14,6 +15,8 @@ from cobs.logic.mail_text import (
     confirmation_subject,
     format_deadline,
     render_completion,
+    voting_parts,
+    voting_subject,
     waitlisted_parts,
     waitlisted_subject,
 )
@@ -82,6 +85,10 @@ async def _send(account: MailAccount, message: Message) -> None:
 
 def confirm_url(token: str) -> str:
     return f"{settings.public_base_url}/confirm/{token}"
+
+
+def voting_url(tournament_id: uuid.UUID) -> str:
+    return f"{settings.public_base_url}/tournament/{tournament_id}/vote"
 
 
 async def send_confirmation(
@@ -185,7 +192,9 @@ async def send_waitlisted(
         username=tournament.mail_username or None,
         password=_decrypt_password(tournament.mail_password_enc),
     )
-    text, html = waitlisted_parts(tournament.name, username)
+    text, html = waitlisted_parts(
+        tournament.name, username, tournament.confirm_expiry_hours
+    )
     await _send(
         account,
         Message(
@@ -195,6 +204,65 @@ async def send_waitlisted(
             html=html,
         ),
     )
+
+
+async def send_voting(
+    tournament: Tournament,
+    *,
+    to: str,
+    username: str,
+) -> None:
+    if not tournament.mail_configured:
+        raise RuntimeError("tournament has no mail account")
+    account = MailAccount(
+        host=tournament.mail_host,
+        port=tournament.mail_port or 587,
+        username=tournament.mail_username or None,
+        password=_decrypt_password(tournament.mail_password_enc),
+    )
+    text, html = voting_parts(tournament.name, username, voting_url(tournament.id))
+    await _send(
+        account,
+        Message(
+            to=to,
+            subject=voting_subject(tournament.name),
+            text=text,
+            html=html,
+        ),
+    )
+
+
+async def try_send_voting(
+    tournament: Tournament,
+    *,
+    to: str,
+    username: str,
+) -> None:
+    try:
+        await send_voting(tournament, to=to, username=username)
+    except Exception as exc:
+        logger.warning("voting mail could not be sent: %s", type(exc).__name__)
+
+
+async def try_send_new_player_mails(
+    tournament: Tournament,
+    *,
+    to: str,
+    username: str,
+    amount: str,
+    pay_deadline: datetime | None,
+    voting: bool,
+) -> None:
+    if pay_deadline is not None:
+        await try_send_completion(
+            tournament,
+            to=to,
+            username=username,
+            amount=amount,
+            pay_deadline=pay_deadline,
+        )
+    if voting:
+        await try_send_voting(tournament, to=to, username=username)
 
 
 def _decrypt_password(password_enc: str | None) -> str | None:

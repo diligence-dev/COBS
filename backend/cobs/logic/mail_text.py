@@ -4,13 +4,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 _TZ = ZoneInfo("Europe/Berlin")
-_PLACEHOLDER_RE = re.compile(r"\{(name|event|amount|deadline)\}")
+_PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
 _URL_RE = re.compile(r'https?://[^\s<>"]+')
 
-_BUTTON_STYLE = (
-    "display:inline-block;padding:12px 24px;background:#1d4ed8;"
-    "color:#ffffff;text-decoration:none;border-radius:6px;"
-)
 _DIV_STYLE = "font-family:sans-serif;font-size:14px;color:#1a1a1a;"
 
 DEFAULT_COMPLETION_SUBJECT = "{event} - Anmeldung vollständig"
@@ -49,7 +45,34 @@ def confirmation_subject(tournament_name: str, expires_at: datetime) -> str:
 
 
 def waitlisted_subject(tournament_name: str) -> str:
-    return f"{tournament_name} - Anmeldung auf der Warteliste"
+    return f"{tournament_name} - Warteliste"
+
+
+def voting_subject(tournament_name: str) -> str:
+    return f"{tournament_name} - Cube voting"
+
+
+WAITLISTED_BODY = """Hallo {name},
+das {event} ist aktuell voll, daher bist du auf der Warteliste.
+Sobald ein Platz frei wird bekommst du eine Mail mit Bestätigungslink - darüber kannst du dir dann deinen Platz sichern.
+Wichtig: Läuft dieser Bestätigungslink ab (nach {expiry_hours}h), ist dein Platz (auch auf der Warteliste) weg.
+
+- - - English - - -
+
+Hi {name},
+the {event} is currently full, so you are on the waiting list.
+As soon as a seat opens up you will get a mail with a confirmation link - click it to secure your spot.
+Important: If that confirmation link expires (after {expiry_hours}h), your spot (also on the waiting list) is gone."""
+
+VOTING_BODY = """Hallo {name},
+du kannst jetzt abstimmen welche Cubes du (nicht) spielen möchtest: {url}
+Wenn du nicht abstimmst bist du einfach Lückenfüller (gut für die anderen).
+
+- - - English - - -
+
+Hi {name},
+you can now vote which cubes you (do not) want to play: {url}
+If you do not vote you will just fill open spots (good for everyone else)."""
 
 
 def confirmation_parts(
@@ -60,9 +83,8 @@ def confirmation_parts(
         f"du bist noch nicht ganz für das {tournament_name} angemeldet;\n"
         "bitte bestätige deine Anmeldung hier:\n"
         "\n"
-        "        [ Anmeldung bestätigen ]\n"
-        f"        {url}\n"
-        f"        (Link läuft am {deadline} ab)\n"
+        f"{url}\n"
+        f"(Link läuft am {deadline} ab)\n"
         "\n"
         "Sobald du vollständig angemeldet bist bekommst du eine Bestätigungsmail.\n"
         "\n"
@@ -72,9 +94,8 @@ def confirmation_parts(
         f"you are not quite registered for the {tournament_name}, yet;\n"
         "please confirm your registration here:\n"
         "\n"
-        "        [ Confirm signup ]\n"
-        f"        {url}\n"
-        f"        (link expires on {deadline})\n"
+        f"{url}\n"
+        f"(link expires on {deadline})\n"
         "\n"
         "Once you are fully signed up you will get a confirmation mail.\n"
     )
@@ -83,14 +104,14 @@ def confirmation_parts(
         f"<p>Hallo {escape(username)},<br>\n"
         f"du bist noch nicht ganz für das {escape(tournament_name)} angemeldet;<br>\n"
         "bitte bestätige deine Anmeldung hier:</p>\n"
-        f'<p><a href="{escape(url)}" style="{_BUTTON_STYLE}">Anmeldung bestätigen</a></p>\n'
+        f'<p><a href="{escape(url)}" style="color:#1d4ed8;text-decoration:underline">{escape(url)}</a></p>\n'
         f"<p>(Link läuft am {deadline} ab)</p>\n"
         "<p>Sobald du vollständig angemeldet bist bekommst du eine Bestätigungsmail.</p>\n"
         "<p>- - - English - - -</p>\n"
         f"<p>Hi {escape(username)},<br>\n"
         f"you are not quite registered for the {escape(tournament_name)}, yet;<br>\n"
         "please confirm your registration here:</p>\n"
-        f'<p><a href="{escape(url)}" style="{_BUTTON_STYLE}">Confirm signup</a></p>\n'
+        f'<p><a href="{escape(url)}" style="color:#1d4ed8;text-decoration:underline">{escape(url)}</a></p>\n'
         f"<p>(link expires on {deadline})</p>\n"
         "<p>Once you are fully signed up you will get a confirmation mail.</p>\n"
         "</div>"
@@ -99,7 +120,12 @@ def confirmation_parts(
 
 
 def _substitute(template: str, values: dict[str, str]) -> str:
-    return _PLACEHOLDER_RE.sub(lambda match: values[match.group(1)], template)
+    return _PLACEHOLDER_RE.sub(
+        lambda match: values[match.group(1)]
+        if match.group(1) in values
+        else match.group(0),
+        template,
+    )
 
 
 def _completion_html(body: str) -> str:
@@ -135,43 +161,21 @@ def render_completion(
     return subject, text, _completion_html(text)
 
 
-def waitlisted_parts(tournament_name: str, username: str) -> tuple[str, str]:
-    text = (
-        f"Hallo {username},\n"
-        f"wir haben deine Anmeldung für das {tournament_name} erhalten.\n"
-        "Das Turnier ist gerade voll, deshalb bist du auf der Warteliste.\n"
-        "Sobald ein Platz frei wird, bekommst du eine Mail mit einem Bestätigungslink - "
-        "nur damit ist dein Platz sicher.\n"
-        "Wichtig: Läuft dieser Bestätigungslink ab, wird deine Anmeldung vollständig gelöscht. "
-        "Du müsstest dich dann neu anmelden und landest am Ende der Warteliste.\n"
-        "\n"
-        "- - - English - - -\n"
-        "\n"
-        f"Hi {username},\n"
-        f"we received your signup for the {tournament_name}.\n"
-        "The tournament is currently full, so you are on the waiting list.\n"
-        "As soon as a seat opens up you will get a mail with a confirmation link - "
-        "only with that your spot is secured.\n"
-        "Important: If that confirmation link expires, your signup is deleted entirely. "
-        "You would have to sign up again and would land at the end of the waiting list.\n"
-    )
-    html = (
-        f'<div style="{_DIV_STYLE}">\n'
-        f"<p>Hallo {username},<br>\n"
-        f"wir haben deine Anmeldung für das {tournament_name} erhalten.<br>\n"
-        "Das Turnier ist gerade voll, deshalb bist du auf der Warteliste.<br>\n"
-        "Sobald ein Platz frei wird, bekommst du eine Mail mit einem Bestätigungslink - "
-        "nur damit ist dein Platz sicher.<br>\n"
-        "Wichtig: Läuft dieser Bestätigungslink ab, wird deine Anmeldung vollständig gelöscht. "
-        "Du müsstest dich dann neu anmelden und landest am Ende der Warteliste.</p>\n"
-        "<p>- - - English - - -</p>\n"
-        f"<p>Hi {username},<br>\n"
-        f"we received your signup for the {tournament_name}.<br>\n"
-        "The tournament is currently full, so you are on the waiting list.<br>\n"
-        "As soon as a seat opens up you will get a mail with a confirmation link - "
-        "only with that your spot is secured.<br>\n"
-        "Important: If that confirmation link expires, your signup is deleted entirely. "
-        "You would have to sign up again and would land at the end of the waiting list.</p>\n"
-        "</div>"
-    )
-    return text, html
+def waitlisted_parts(
+    tournament_name: str, username: str, expiry_hours: int
+) -> tuple[str, str]:
+    values = {
+        "name": username,
+        "event": tournament_name,
+        "expiry_hours": str(expiry_hours),
+    }
+    text = _substitute(WAITLISTED_BODY, values)
+    return text, _completion_html(text)
+
+
+def voting_parts(
+    tournament_name: str, username: str, url: str
+) -> tuple[str, str]:
+    values = {"name": username, "event": tournament_name, "url": url}
+    text = _substitute(VOTING_BODY, values)
+    return text, _completion_html(text)

@@ -93,20 +93,29 @@ async def make_mail_tournament(
 
 
 def fake_mail(monkeypatch) -> dict[str, list]:
-    """Replace send_confirmation, send_completion and send_waitlisted.
+    """Replace send_confirmation, send_completion, send_waitlisted and send_voting.
 
     Returns {"confirmations": [{"to", "username", "token", "expires_at"}],
     "completions": [{"to", "username", "amount", "pay_deadline"}],
-    "waitlisted": [{"to", "username"}]}
+    "waitlisted": [{"to", "username"}],
+    "voting": [{"to", "username"}],
+    "order": [("completion"|"voting"|"waitlisted"|"confirmation", to)]}
     """
     from cobs.logic import mail as mail_module
 
-    calls = {"confirmations": [], "completions": [], "waitlisted": []}
+    calls = {
+        "confirmations": [],
+        "completions": [],
+        "waitlisted": [],
+        "voting": [],
+        "order": [],
+    }
 
     async def send_confirmation(tournament, *, to, username, token, expires_at):
         calls["confirmations"].append(
             {"to": to, "username": username, "token": token, "expires_at": expires_at}
         )
+        calls["order"].append(("confirmation", to))
 
     async def send_completion(tournament, *, to, username, amount, pay_deadline):
         calls["completions"].append(
@@ -117,13 +126,20 @@ def fake_mail(monkeypatch) -> dict[str, list]:
                 "pay_deadline": pay_deadline,
             }
         )
+        calls["order"].append(("completion", to))
 
     async def send_waitlisted(tournament, *, to, username):
         calls["waitlisted"].append({"to": to, "username": username})
+        calls["order"].append(("waitlisted", to))
+
+    async def send_voting(tournament, *, to, username):
+        calls["voting"].append({"to": to, "username": username})
+        calls["order"].append(("voting", to))
 
     monkeypatch.setattr(mail_module, "send_confirmation", send_confirmation)
     monkeypatch.setattr(mail_module, "send_completion", send_completion)
     monkeypatch.setattr(mail_module, "send_waitlisted", send_waitlisted)
+    monkeypatch.setattr(mail_module, "send_voting", send_voting)
     return calls
 
 
