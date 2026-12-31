@@ -72,6 +72,7 @@
     "pendingResendHint": "Du willst einfach die gleiche Mail nochmal? Alles klar, die gleiche Mail, und los!",
     "pendingResend": "Mail erneut senden",
     "pendingEdit": "Angaben ändern",
+    "mailResendFailed": "Die Mail konnte nicht erneut gesendet werden.",
     "confirmTitle": "Anmeldung bestätigen",
     "confirmButton": "Jetzt bestätigen",
     "confirmDone": "Du bist angemeldet!",
@@ -741,7 +742,9 @@
       "signupAnswersMissing": "Bitte alle Anmeldefragen beantworten.",
       "signupEmailInvalid": "Bitte eine gültige E-Mail-Adresse angeben.",
       "signupOptionInvalid": "Ungültige Auswahl.",
-      "signupQuestionAnswered": "Eine Frage mit Antworten würde gelöscht. Bitte die Seite neu laden und es erneut versuchen."
+      "signupQuestionAnswered": "Eine Frage mit Antworten würde gelöscht. Bitte die Seite neu laden und es erneut versuchen.",
+      "mailFailed": "Die Mail konnte nicht verschickt werden.",
+      "completionUnavailable": "Bestätigungsmail nicht verfügbar"
     },
     "validation": {
       "minLength_one": "mindestens {{count}} Zeichen",

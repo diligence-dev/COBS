@@ -4,14 +4,10 @@ import { Alert, Button, Container, Paper, Stack, Title } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
+import type { ConfirmResponse } from "../api/types";
+import { SignupPendingStep } from "../components/SignupPendingStep";
 import { useAuth } from "../hooks/useAuth";
-
-interface ConfirmResponse {
-  access_token: string;
-  token_type: string;
-  user_id: string;
-  tournament_id: string;
-}
+import { describeFailure } from "../utils/errors";
 
 /** The page behind a confirmation mail: confirms only when the button is clicked. */
 export function ConfirmPage() {
@@ -21,12 +17,19 @@ export function ConfirmPage() {
   const { setToken } = useAuth();
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [completed, setCompleted] = useState<{ email: string; tournamentId: string } | null>(null);
 
   const confirm = async () => {
     setLoading(true);
     try {
       const res = await apiFetch<ConfirmResponse>(`/signup-confirmations/${token}`, { method: "POST" });
       await setToken(res.access_token);
+      if (res.completion_mail_sent && res.email) {
+        setCompleted({ email: res.email, tournamentId: res.tournament_id });
+        setLoading(false);
+        return;
+      }
       navigate(`/tournament/${res.tournament_id}`);
     } catch (err: unknown) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
@@ -42,18 +45,36 @@ export function ConfirmPage() {
     }
   };
 
+  const resend = async () => {
+    if (!completed) return;
+    setError("");
+    setLoading(true);
+    try {
+      await apiFetch(`/tournaments/${completed.tournamentId}/players/me/resend-completion`, { method: "POST" });
+    } catch (err: unknown) {
+      setError(describeFailure(err, t("join.mailResendFailed"), t));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <Container size={420} py="xl">
       <Paper withBorder p="md" radius="md">
-        <Stack>
-          <Title order={2}>{t("join.confirmTitle")}</Title>
-          {message && (
-            <Alert color="red" icon={<IconAlertCircle size={16} />}>{message}</Alert>
-          )}
-          <Button fullWidth size="md" loading={loading} onClick={() => void confirm()}>
-            {t("join.confirmButton")}
-          </Button>
-        </Stack>
+        {completed ? (
+          <SignupPendingStep email={completed.email} expiresAt={null}
+            onResend={() => void resend()} loading={loading} error={error} />
+        ) : (
+          <Stack>
+            <Title order={2}>{t("join.confirmTitle")}</Title>
+            {message && (
+              <Alert color="red" icon={<IconAlertCircle size={16} />}>{message}</Alert>
+            )}
+            <Button fullWidth size="md" loading={loading} onClick={() => void confirm()}>
+              {t("join.confirmButton")}
+            </Button>
+          </Stack>
+        )}
       </Paper>
     </Container>
   );

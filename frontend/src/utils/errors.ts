@@ -101,6 +101,8 @@ const SERVER_MESSAGES: Rule[] = [
   { pattern: /^Bitte eine gültige E-Mail-Adresse angeben$/, key: "errors.server.signupEmailInvalid" },
   { pattern: /^Ungültige Auswahl$/, key: "errors.server.signupOptionInvalid" },
   { pattern: /^Frage mit Antworten würde gelöscht$/, key: "errors.server.signupQuestionAnswered" },
+  { pattern: /^Die Mail konnte nicht verschickt werden\.$/, key: "errors.server.mailFailed" },
+  { pattern: /^Bestätigungsmail nicht verfügbar$/, key: "errors.server.completionUnavailable" },
   // Formerly translateError on the admin page; matched anywhere, any case.
   { pattern: /missing pool\/deck photo/i, key: "translateError.missingPoolDeck", values: playerCount },
   { pattern: /missing returned photo/i, key: "translateError.missingReturned", values: playerCount },

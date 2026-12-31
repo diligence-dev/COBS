@@ -113,9 +113,33 @@ export type AreaMember = Omit<UserSummary, "id"> & {
   role: AreaRoleType;
 };
 
-/** POST of a join check: the join would work; true when the user already plays, so no questions are needed. */
+/** POST of a join check: the join would work; true when the user already plays, so no questions are needed.
+ * The confirmed mail address of an existing account, when it has one. */
 export interface JoinCheck {
   already_joined: boolean;
+  email?: string | null;
+}
+
+/** A completed join: the event and whether the completion mail was sent. */
+export interface JoinDone {
+  tournament_id: string;
+  completion_mail_sent?: boolean;
+}
+
+/** POST /tournaments/join-by-code for a logged-in account. */
+export interface JoinByCodeResponse extends JoinDone {
+  ok: boolean;
+}
+
+/** A completed join that starts a session (join by code, join link). */
+export interface JoinTokenResponse extends JoinDone {
+  access_token: string;
+  user_id: string;
+}
+
+/** POST /signup-confirmations/{token}: confirms a staged signup. */
+export interface ConfirmResponse extends JoinTokenResponse {
+  email: string;
 }
 
 /** A guest on a join link's page, to find oneself again. */

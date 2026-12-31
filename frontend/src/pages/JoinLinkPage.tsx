@@ -6,7 +6,9 @@ import {
 import { IconAlertCircle, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
-import type { JoinCheck, JoinLinkInfo, PendingSignupResponse, SignupAnswerInput } from "../api/types";
+import type {
+  JoinCheck, JoinDone, JoinLinkInfo, JoinTokenResponse, PendingSignupResponse, SignupAnswerInput,
+} from "../api/types";
 import { SignupPendingStep } from "../components/SignupPendingStep";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
@@ -27,7 +29,8 @@ interface TokenResponse {
 
 type JoinResponse =
   | TokenResponse
-  | { tournament_id: string }
+  | JoinTokenResponse
+  | JoinDone
   | PendingSignupResponse;
 
 /** The identity the player chose; the questions step then joins with it. */
@@ -96,7 +99,8 @@ export function JoinLinkPage() {
   // A signed-in account only gets its one-tap button (and a way out).
   const accountFormShown = !account && (!info.is_casual || accountOpen);
 
-  /** Runs one way of joining; a token becomes the session, a staging answer shows the pending screen. */
+  /** Runs one way of joining; a token becomes the session, a staging answer shows
+   * the pending screen, a sent completion mail the completed screen. */
   const join = async (request: () => Promise<JoinResponse>) => {
     const res = await request();
     if ("expires_at" in res) {
@@ -104,6 +108,10 @@ export function JoinLinkPage() {
       return;
     }
     if ("access_token" in res) await setToken(res.access_token);
+    if ("completion_mail_sent" in res && res.completion_mail_sent) {
+      signup.showJoined(signup.email, info.tournament_id);
+      return;
+    }
     navigate(`/tournament/${info.tournament_id}`);
   };
 
@@ -161,9 +169,24 @@ export function JoinLinkPage() {
         `${joinPath(chosen)}/check`, chosen === "me" ? undefined : identityBody(chosen)
       );
       if (check.already_joined) await joinWith(chosen, []);
-      else signup.begin(info.signup_questions, info.email_required);
+      else {
+        if (check.email) signup.setEmail(check.email);
+        signup.begin(info.signup_questions, info.email_required);
+      }
     });
   };
+
+  const pendingMail = signup.pending ? {
+    email: signup.pending.email,
+    expiresAt: signup.pending.expires_at,
+    onResend: () => send(kind),
+    onEdit: signup.editPending,
+  } : signup.joined ? {
+    email: signup.joined.email,
+    expiresAt: null,
+    onResend: () => void signup.resend(),
+    onEdit: undefined,
+  } : null;
 
   return (
     <Container size={420} py="xl">
@@ -174,10 +197,11 @@ export function JoinLinkPage() {
           {info.is_casual && <Text size="sm" c="dimmed">{t("joinLink.casualHint")}</Text>}
         </Stack>
 
-        {signup.pending ? (
+        {pendingMail ? (
           <Paper withBorder p="md" radius="md">
-            <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
-              onResend={() => send(kind)} onEdit={signup.editPending} loading={signup.loading} error={signup.error} />
+            <SignupPendingStep email={pendingMail.email} expiresAt={pendingMail.expiresAt}
+              onResend={pendingMail.onResend} onEdit={pendingMail.onEdit}
+              loading={signup.loading} error={signup.error} />
           </Paper>
         ) : signup.step === "questions" ? (
           <Paper withBorder p="md" radius="md">

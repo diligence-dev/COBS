@@ -147,4 +147,31 @@ describe("useSignupFlow", () => {
 
     expect(result.current.answers).toEqual({ [lockedAmount.id]: "10 €" });
   });
+
+  it("prefills the amount question and keeps typed and cleared answers", () => {
+    const prefilled: SignupQuestion = { ...lockedAmount, prefill: " 25€ " };
+    const { result } = setup("anna@example.com");
+
+    act(() => { result.current.begin([lockedEmail, prefilled], true); });
+    expect(result.current.answers[prefilled.id]).toBe("25€");
+    let ok = false;
+    act(() => { ok = result.current.complete(); });
+    expect(ok).toBe(true);
+    expect(toSignupAnswers(result.current.answers, result.current.questions))
+      .toEqual([{ question_id: prefilled.id, text: "25€" }]);
+
+    act(() => { result.current.changeAnswers({ [prefilled.id]: "30 €" }); });
+    act(() => { result.current.back(); });
+    act(() => { result.current.begin([lockedEmail, prefilled], true); });
+    expect(result.current.answers[prefilled.id]).toBe("30 €");
+
+    act(() => { result.current.changeAnswers({ [prefilled.id]: "" }); });
+    act(() => { result.current.back(); });
+    act(() => { result.current.begin([lockedEmail, prefilled], true); });
+    expect(result.current.answers[prefilled.id]).toBe("");
+
+    act(() => { ok = result.current.complete(); });
+    expect(ok).toBe(false);
+    expect(result.current.missingIds).toEqual([prefilled.id]);
+  });
 });

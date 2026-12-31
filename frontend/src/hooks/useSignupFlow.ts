@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type { PendingSignupResponse, SignupQuestion } from "../api/types";
 import type { SignupAnswers } from "../components/SignupQuestionFields";
 import { describeFailure } from "../utils/errors";
@@ -24,6 +24,8 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
   const [email, setEmail] = useState(initialEmail);
   const [emailRequired, setEmailRequired] = useState(false);
   const [pending, setPending] = useState<PendingSignupResponse | null>(null);
+  // A completed join whose completion mail was sent.
+  const [joined, setJoined] = useState<{ email: string; tournamentId: string } | null>(null);
   // The mail address the last submit found missing or malformed.
   const [emailInvalid, setEmailInvalid] = useState(false);
 
@@ -34,14 +36,24 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
 
   /** Shows the questions step when the tournament asks any or wants a mail
    * address; true when it took over. Answers typed before going back stay, as
-   * long as their question is still asked. */
+   * long as their question is still asked; prefills fill the untouched ones. */
   const begin = (loaded: SignupQuestion[], required = false): boolean => {
     setEmailRequired(required);
     setPending(null);
     if (loaded.length === 0 && !required) return false;
-    const ids = new Set(answerableQuestions(loaded).map((question) => question.id));
+    const answerable = answerableQuestions(loaded);
+    const ids = new Set(answerable.map((question) => question.id));
     setQuestions(loaded);
-    setAnswers((typed) => Object.fromEntries(Object.entries(typed).filter(([id]) => ids.has(id))));
+    setAnswers((typed) => {
+      const kept: SignupAnswers = Object.fromEntries(
+        Object.entries(typed).filter(([id]) => ids.has(id))
+      );
+      for (const question of answerable) {
+        const prefill = question.prefill?.trim();
+        if (prefill && kept[question.id] === undefined) kept[question.id] = prefill;
+      }
+      return kept;
+    });
     setMissingIds([]);
     setInvalidIds([]);
     setEmailInvalid(false);
@@ -52,6 +64,13 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
 
   const showPending = (next: PendingSignupResponse) => {
     setPending(next);
+  };
+
+  /** Shows the mail-sent screen after a completed join that sent its mail. */
+  const showJoined = (email: string, tournamentId: string) => {
+    setJoined({ email, tournamentId });
+    setPending(null);
+    setError("");
   };
 
   /** From the pending screen back to the questions step, with everything typed
@@ -127,9 +146,24 @@ export function useSignupFlow(failureText: string, initialEmail = "") {
     }
   };
 
+  /** Resends the completion mail of the last joined event. */
+  const resend = async () => {
+    if (!joined) return;
+    setError("");
+    setLoading(true);
+    try {
+      await apiFetch(`/tournaments/${joined.tournamentId}/players/me/resend-completion`, { method: "POST" });
+    } catch (err) {
+      setError(describeFailure(err, t("join.mailResendFailed"), t));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return {
     questions, step, answers, missingIds, invalidIds, error, loading,
     email, setEmail: changeEmail, emailRequired, emailInvalid, pending, showPending, editPending,
+    joined, showJoined, resend,
     begin, back, changeAnswers, complete, run,
   };
 }

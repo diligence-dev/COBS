@@ -194,6 +194,18 @@ describe("describeError", () => {
     expect(describeError(err, t)).toBe(`${en.errors.fields.cubes}: ${en.errors.validation.casualOneCube}`);
   });
 
+  it("translates the completion mail messages", async () => {
+    expect(describeError(new ApiError(502, "Die Mail konnte nicht verschickt werden."), t))
+      .toBe(de.errors.server.mailFailed);
+    expect(describeError(new ApiError(400, "Bestätigungsmail nicht verfügbar"), t))
+      .toBe(de.errors.server.completionUnavailable);
+    await i18n.changeLanguage("en");
+    expect(describeError(new ApiError(502, "Die Mail konnte nicht verschickt werden."), t))
+      .toBe(en.errors.server.mailFailed);
+    expect(describeError(new ApiError(400, "Bestätigungsmail nicht verfügbar"), t))
+      .toBe(en.errors.server.completionUnavailable);
+  });
+
   it("still translates the five admin messages", () => {
     expect(translateServerMessage("Missing POOL/DECK photos for 3 player(s). Use skip_photo_check to override.", t))
       .toBe(i18n.t("translateError.missingPoolDeck", { count: 3 }));

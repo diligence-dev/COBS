@@ -581,4 +581,70 @@ describe("JoinLinkPage", () => {
     expect(mockFetch.mock.calls.filter(([, o]) => o?.method === "POST").map(([path]) => path))
       .toEqual(["/join-links/tok1/guests/tp1/session"]);
   });
+
+  it("shows the mail-sent screen after a one-tap join with a completion mail and resends", async () => {
+    authUser = makeAuthUser({ id: "u1", username: "Chris", email: "chris@example.com" });
+    posts["/join-links/tok1/me"] = { tournament_id: "t1", completion_mail_sent: true };
+    posts["/tournaments/t1/players/me/resend-completion"] = {};
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
+
+    expect(await screen.findByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "chris@example.com"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+    expect(screen.queryByText("Turnier t1")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(mockFetch.mock.calls.some(
+      ([path, options]) => path === "/tournaments/t1/players/me/resend-completion" && options?.method === "POST"
+    )).toBe(true));
+  });
+
+  it("prefills a returning account's mail and shows the mail-sent screen after the join", async () => {
+    const lockedEmail = {
+      id: "le", kind: "email" as const, required: true,
+      text_de: "Turniermail", text_en: "Event mail",
+      help_de: "Kontakt", help_en: "Contact", options: [], system_key: "email" as const,
+    };
+    info = {
+      ...casualInfo, is_casual: false, guests: [], email_required: true,
+      signup_questions: [lockedEmail],
+    };
+    posts["/join-links/tok1/account/check"] = { already_joined: false, email: "clara@example.com" };
+    posts["/join-links/tok1/account"] = {
+      access_token: "acc-tok", user_id: "u1", tournament_id: "t1", completion_mail_sent: true,
+    };
+    posts["/tournaments/t1/players/me/resend-completion"] = {};
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText(de.join.username, { exact: false }), "Clara");
+    await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
+    await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
+
+    const email = await screen.findByLabelText("Turniermail", { exact: false });
+    expect(email).toHaveValue("clara@example.com");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "clara@example.com"))).toBeInTheDocument();
+    expect(setToken).toHaveBeenCalledWith("acc-tok");
+    expect(screen.queryByText("Turnier t1")).toBeNull();
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(mockFetch.mock.calls.some(
+      ([path, options]) => path === "/tournaments/t1/players/me/resend-completion" && options?.method === "POST"
+    )).toBe(true));
+  });
+
+  it("navigates after a one-tap join without a completion mail", async () => {
+    authUser = makeAuthUser({ id: "u1", username: "Chris" });
+    posts["/join-links/tok1/me"] = { tournament_id: "t1", completion_mail_sent: false };
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Als Chris beitreten" }));
+
+    expect(await screen.findByText("Turnier t1")).toBeInTheDocument();
+  });
 });

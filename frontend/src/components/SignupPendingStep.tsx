@@ -14,7 +14,7 @@ export function SignupPendingStep({
   expiresAt: string | null;
   onResend: () => void;
   /** Back to the form with everything typed, to correct the address. */
-  onEdit: () => void;
+  onEdit?: () => void;
   loading: boolean;
   error: string;
 }) {
@@ -26,7 +26,9 @@ export function SignupPendingStep({
       <Text>{t("join.pendingSent", { email })}</Text>
       <Text size="sm" c="dimmed">{t("join.pendingSpam")}</Text>
       <Text size="sm">{t("join.pendingWrongMail", { email })}</Text>
-      <Button fullWidth variant="default" disabled={loading} onClick={onEdit}>{t("join.pendingEdit")}</Button>
+      {onEdit && (
+        <Button fullWidth variant="default" disabled={loading} onClick={onEdit}>{t("join.pendingEdit")}</Button>
+      )}
       <Text size="sm">{t("join.pendingResendHint")}</Text>
       <Button fullWidth loading={loading} onClick={onResend}>{t("join.pendingResend")}</Button>
       {error && <Alert color="red" icon={<IconAlertCircle size={16} />}>{error}</Alert>}

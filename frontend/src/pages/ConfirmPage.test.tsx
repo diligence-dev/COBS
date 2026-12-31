@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
@@ -71,5 +71,27 @@ describe("ConfirmPage", () => {
 
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(setToken).not.toHaveBeenCalled();
+  });
+
+  it("shows the mail-sent screen after confirmation with a completion mail and resends", async () => {
+    mockFetch.mockResolvedValueOnce({
+      access_token: "jwt", user_id: "u1", tournament_id: "tid",
+      email: "anna@example.com", completion_mail_sent: true,
+    });
+    mockFetch.mockResolvedValueOnce(undefined);
+    renderAt("/confirm/abc.def");
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.confirmButton }));
+
+    expect(await screen.findByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
+    expect(setToken).toHaveBeenCalledWith("jwt");
+    expect(screen.queryByText("Turnier tid")).toBeNull();
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(mockFetch).toHaveBeenLastCalledWith(
+      "/tournaments/tid/players/me/resend-completion", { method: "POST" }
+    ));
   });
 });

@@ -4,7 +4,9 @@ import { Container, Paper, Title, TextInput, PasswordInput, Button, Text, Stack,
 import { IconCube, IconAlertCircle } from "@tabler/icons-react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiFetch } from "../api/client";
-import type { JoinCheck, JoinQuestions, PendingSignupResponse, SignupAnswerInput } from "../api/types";
+import type {
+  JoinByCodeResponse, JoinCheck, JoinQuestions, JoinTokenResponse, PendingSignupResponse, SignupAnswerInput,
+} from "../api/types";
 import { SignupPendingStep } from "../components/SignupPendingStep";
 import { SignupQuestionsStep } from "../components/SignupQuestionsStep";
 import { toSignupAnswers } from "../components/SignupQuestionFields";
@@ -27,7 +29,7 @@ export function JoinPage() {
   const mailBody = () => (signup.email ? { email: signup.email } : {});
 
   const joinAuthenticated = async (answers: SignupAnswerInput[]) => {
-    const res = await apiFetch<{ ok: boolean; tournament_id: string } | PendingSignupResponse>(
+    const res = await apiFetch<JoinByCodeResponse | PendingSignupResponse>(
       "/tournaments/join-by-code",
       {
         method: "POST",
@@ -36,6 +38,10 @@ export function JoinPage() {
     );
     if ("expires_at" in res) {
       signup.showPending(res);
+      return;
+    }
+    if (res.completion_mail_sent) {
+      signup.showJoined(signup.email, res.tournament_id);
       return;
     }
     navigate(`/tournament/${res.tournament_id}`);
@@ -49,7 +55,7 @@ export function JoinPage() {
   });
 
   const joinAnonymous = async (answers: SignupAnswerInput[]) => {
-    const res = await apiFetch<{ access_token: string } | PendingSignupResponse>("/tournaments/join", {
+    const res = await apiFetch<JoinTokenResponse | PendingSignupResponse>("/tournaments/join", {
       method: "POST",
       body: JSON.stringify({ ...accountBody(), answers, ...mailBody() }),
     });
@@ -58,6 +64,10 @@ export function JoinPage() {
       return;
     }
     await setToken(res.access_token);
+    if (res.completion_mail_sent) {
+      signup.showJoined(signup.email, res.tournament_id);
+      return;
+    }
     navigate("/");
   };
 
@@ -86,9 +96,23 @@ export function JoinPage() {
         await join([]);
         return;
       }
+      if (check.email) signup.setEmail(check.email);
       signup.begin(loaded.questions, loaded.email_required);
     });
   };
+
+  const pendingMail = signup.pending ? {
+    email: signup.pending.email,
+    expiresAt: signup.pending.expires_at,
+    onResend: () => void signup.run(
+      () => (user ? joinAuthenticated : joinAnonymous)(toSignupAnswers(signup.answers, signup.questions))),
+    onEdit: signup.editPending,
+  } : signup.joined ? {
+    email: signup.joined.email,
+    expiresAt: null,
+    onResend: () => void signup.resend(),
+    onEdit: undefined,
+  } : null;
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,11 +133,10 @@ export function JoinPage() {
           )}
         </Stack>
         <Paper withBorder shadow="md" p="xl" radius="md">
-          {signup.pending ? (
-            <SignupPendingStep email={signup.pending.email} expiresAt={signup.pending.expires_at}
-              onResend={() => void signup.run(
-                () => (user ? joinAuthenticated : joinAnonymous)(toSignupAnswers(signup.answers, signup.questions)))}
-              onEdit={signup.editPending}
+          {pendingMail ? (
+            <SignupPendingStep email={pendingMail.email} expiresAt={pendingMail.expiresAt}
+              onResend={pendingMail.onResend}
+              onEdit={pendingMail.onEdit}
               loading={signup.loading} error={signup.error} />
           ) : signup.step === "questions" ? (
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
@@ -145,7 +168,7 @@ export function JoinPage() {
               </Stack>
             </form>
           )}
-          {!user && !signup.pending && (
+          {!user && !signup.pending && !signup.joined && (
             <Text size="sm" c="dimmed" ta="center" mt="md">
               {t("join.alreadyHaveAccount")} <Text component="a" href="/login" c="blue" inherit>{t("join.loginLink")}</Text>
             </Text>

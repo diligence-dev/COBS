@@ -72,6 +72,7 @@
     "pendingResendHint": "You just want the same mail again? Alright, same mail, here we go!",
     "pendingResend": "Send mail again",
     "pendingEdit": "Change details",
+    "mailResendFailed": "Could not send the mail again.",
     "confirmTitle": "Confirm signup",
     "confirmButton": "Confirm now",
     "confirmDone": "You are registered!",
@@ -741,7 +742,9 @@
       "signupAnswersMissing": "Please answer all signup questions.",
       "signupEmailInvalid": "Please enter a valid email address.",
       "signupOptionInvalid": "Invalid selection.",
-      "signupQuestionAnswered": "A question with answers would be deleted. Please reload the page and try again."
+      "signupQuestionAnswered": "A question with answers would be deleted. Please reload the page and try again.",
+      "mailFailed": "The mail could not be sent.",
+      "completionUnavailable": "Signup confirmation mail is not available."
     },
     "validation": {
       "minLength_one": "at least {{count}} character",

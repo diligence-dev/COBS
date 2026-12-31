@@ -631,4 +631,109 @@ describe("JoinPage", () => {
     expect(bodies.map((body) => [body.username, body.email]))
       .toEqual([["neu", "anna@exmaple.com"], ["neu", "anna@example.com"]]);
   });
+
+  it("shows the mail-sent screen after a logged-in instant join and resends", async () => {
+    authUser = makeAuthUser({ username: "Chris", email: "chris@example.com" });
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path === "/tournaments/join-by-code") {
+        return { ok: true, tournament_id: "t7", completion_mail_sent: true };
+      }
+      if (path === "/tournaments/t7/players/me/resend-completion") return undefined;
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await userEvent.type(screen.getByLabelText(de.join.joinCode, { exact: false }), "abcd1234");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "chris@example.com"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith(
+      "/tournaments/t7/players/me/resend-completion", { method: "POST" }
+    ));
+  });
+
+  it("shows the mail-sent screen after an anonymous instant join and sets the token", async () => {
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path === "/tournaments/join-check") return { already_joined: false };
+      if (path === "/tournaments/join") {
+        return { access_token: "tok", user_id: "u1", tournament_id: "t7", completion_mail_sent: true };
+      }
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+    await userEvent.type(
+      await screen.findByLabelText(de.join.emailLabel, { exact: false }), "anna@example.com"
+    );
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    expect(await screen.findByText(de.join.pendingTitle)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
+    expect(setToken).toHaveBeenCalledWith("tok");
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+  });
+
+  it("navigates after a join without a completion mail", async () => {
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path === "/tournaments/join") {
+        return { access_token: "tok", user_id: "u1", tournament_id: "t7", completion_mail_sent: false };
+      }
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
+    expect(screen.queryByText(de.join.pendingTitle)).toBeNull();
+  });
+
+  it("prefills the confirmed returning mail address and the amount question", async () => {
+    const lockedEmail = {
+      id: "le", kind: "email" as const, required: true,
+      text_de: "Turniermail", text_en: "Event mail",
+      help_de: "Kontakt", help_en: "Contact", options: [], system_key: "email" as const,
+    };
+    const lockedAmount = {
+      id: "la", kind: "text" as const, required: true,
+      text_de: "Beitrag", text_en: "Contribution",
+      help_de: "", help_en: "", options: [], system_key: "amount" as const, prefill: "25€",
+    };
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) {
+        return { questions: [lockedEmail, lockedAmount], email_required: true };
+      }
+      if (path === "/tournaments/join-check") return { already_joined: false, email: "clara@example.com" };
+      if (path === "/tournaments/join") {
+        return { access_token: "tok", user_id: "u1", tournament_id: "t7", completion_mail_sent: false };
+      }
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("Clara", "geheim123");
+    const email = await screen.findByLabelText("Turniermail", { exact: false });
+    expect(email).toHaveValue("clara@example.com");
+    const amount = screen.getByRole("textbox", { name: "Beitrag" });
+    expect(amount).toHaveValue("25€");
+    await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
+
+    await waitFor(() => expect(setToken).toHaveBeenCalledWith("tok"));
+    const call = mockFetch.mock.calls.find(([path]) => path === "/tournaments/join");
+    const body = JSON.parse(String(call?.[1]?.body));
+    expect(body).toEqual({
+      join_code: "ABCD1234", username: "Clara", password: "geheim123",
+      answers: [{ question_id: "la", text: "25€" }], email: "clara@example.com",
+    });
+  });
 });

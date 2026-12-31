@@ -5,13 +5,17 @@ import de from "../i18n/de.json";
 import { renderWithProviders } from "../test/render";
 import { SignupPendingStep } from "./SignupPendingStep";
 
-function renderStep(expiresAt: string | null = "2026-12-29T17:04:00Z", email = "anna@example.com") {
+function renderStep(
+  expiresAt: string | null = "2026-12-29T17:04:00Z",
+  email = "anna@example.com",
+  withEdit = true,
+) {
   return renderWithProviders(
     <SignupPendingStep
       email={email}
       expiresAt={expiresAt}
       onResend={() => {}}
-      onEdit={() => {}}
+      onEdit={withEdit ? () => {} : undefined}
       loading={false}
       error=""
     />
@@ -56,5 +60,12 @@ describe("SignupPendingStep", () => {
     expect(screen.getByText("We sent a mail to anna@example.com, please follow the instructions in it.")).toBeInTheDocument();
     expect(screen.queryByText(/within \d+h/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
+  });
+
+  it("omits the change-details button when there is nothing to edit", () => {
+    renderStep(undefined, undefined, false);
+
+    expect(screen.queryByRole("button", { name: de.join.pendingEdit })).toBeNull();
+    expect(screen.getByRole("button", { name: de.join.pendingResend })).toBeInTheDocument();
   });
 });
