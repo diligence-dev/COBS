@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from cobs.logic import mail as mail_module
 from cobs.models.user import User
 from tests.casual_helpers import admin_headers
 from tests.conftest import NAMES, PW, TestSession
@@ -272,8 +273,6 @@ async def test_resend_completion_failure_is_502(client, monkeypatch):
         },
     )
     assert joined.status_code == 200, joined.text
-
-    from cobs.logic import mail as mail_module
 
     async def explode(*args, **kwargs):
         raise RuntimeError("smtp down")

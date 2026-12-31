@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from cobs.logic import mail as mail_module
 from cobs.models.tournament import TournamentPlayer
 from cobs.models.user import User
 from tests.casual_helpers import admin_headers
@@ -124,7 +125,6 @@ async def test_voting_mail_attempted_when_completion_fails(client, db_session, m
         raise RuntimeError("nope")
     async def record_voting(tournament, *, to, username):
         voting.append((to, username))
-    from cobs.logic import mail as mail_module
     monkeypatch.setattr(mail_module, "send_completion", fail)
     monkeypatch.setattr(mail_module, "send_voting", record_voting)
     code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
