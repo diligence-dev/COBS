@@ -5,6 +5,7 @@ import { apiFetch } from "../../api/client";
 import type { PendingSignupInfo } from "../../api/types";
 import de from "../../i18n/de.json";
 import { renderWithProviders } from "../../test/render";
+import { useApi } from "../../hooks/useApi";
 import { formatDeadline } from "../../utils/deadline";
 import { PendingSignupsCard } from "./PendingSignupsCard";
 
@@ -37,10 +38,15 @@ beforeEach(() => {
   });
 });
 
+function PendingSignupsHarness() {
+  const { data, error, refetch } = useApi<PendingSignupInfo[]>("/tournaments/t1/pending-signups");
+  return <PendingSignupsCard tournamentId="t1" entries={data} error={error} refetch={refetch} />;
+}
+
 describe("PendingSignupsCard", () => {
   it("lists pending signups and deletes behind a confirmation", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<PendingSignupsCard tournamentId="t1" />);
+    renderWithProviders(<PendingSignupsHarness />);
 
     const table = await screen.findByRole("table");
     expect(within(table).getByRole("columnheader", { name: de.adminTournament.pendingUsername })).toBeInTheDocument();
@@ -73,7 +79,7 @@ describe("PendingSignupsCard", () => {
 
   it("shows an empty state", async () => {
     rows = [];
-    renderWithProviders(<PendingSignupsCard tournamentId="t1" />);
+    renderWithProviders(<PendingSignupsHarness />);
 
     expect(await screen.findByText(de.adminTournament.pendingEmpty)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();

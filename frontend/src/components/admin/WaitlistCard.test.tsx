@@ -5,6 +5,7 @@ import { apiFetch } from "../../api/client";
 import type { WaitlistEntry } from "../../api/types";
 import de from "../../i18n/de.json";
 import { renderWithProviders } from "../../test/render";
+import { useApi } from "../../hooks/useApi";
 import { formatDeadline } from "../../utils/deadline";
 import { WaitlistCard } from "./WaitlistCard";
 
@@ -38,10 +39,15 @@ beforeEach(() => {
   });
 });
 
+function WaitlistHarness() {
+  const { data, error, refetch } = useApi<WaitlistEntry[]>("/tournaments/t1/waitlist");
+  return <WaitlistCard tournamentId="t1" entries={data} error={error} refetch={refetch} />;
+}
+
 describe("WaitlistCard", () => {
   it("lists the queue with positions and deletes an entry", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<WaitlistCard tournamentId="t1" />);
+    renderWithProviders(<WaitlistHarness />);
 
     const table = await screen.findByRole("table");
     expect(within(table).getByRole("columnheader", { name: de.adminTournament.waitlistPosition })).toBeInTheDocument();
@@ -75,7 +81,7 @@ describe("WaitlistCard", () => {
 
   it("shows an empty state", async () => {
     rows = [];
-    renderWithProviders(<WaitlistCard tournamentId="t1" />);
+    renderWithProviders(<WaitlistHarness />);
 
     expect(await screen.findByText(de.adminTournament.waitlistEmpty)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();

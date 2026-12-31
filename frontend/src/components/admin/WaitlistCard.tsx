@@ -6,18 +6,24 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/client";
 import type { WaitlistEntry } from "../../api/types";
-import { useApi } from "../../hooks/useApi";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { formatDeadline } from "../../utils/deadline";
 import { describeError } from "../../utils/errors";
 
 /** People waiting for a free seat; managers may only delete entries. */
-export function WaitlistCard({ tournamentId }: { tournamentId: string }) {
+export function WaitlistCard({
+  tournamentId,
+  entries,
+  error,
+  refetch,
+}: {
+  tournamentId: string;
+  entries: WaitlistEntry[] | null;
+  error: string | null;
+  refetch: () => Promise<string | null>;
+}) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const { data, error, refetch } = useApi<WaitlistEntry[]>(
-    `/tournaments/${tournamentId}/waitlist`
-  );
   const [target, setTarget] = useState<WaitlistEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -47,10 +53,10 @@ export function WaitlistCard({ tournamentId }: { tournamentId: string }) {
   return (
     <Stack gap="md">
       {error && <Alert color="red">{error}</Alert>}
-      {data && data.length === 0 && (
+      {entries && entries.length === 0 && (
         <Text c="dimmed">{t("adminTournament.waitlistEmpty")}</Text>
       )}
-      {data && data.length > 0 && (
+      {entries && entries.length > 0 && (
         <ScrollArea>
           <Table striped highlightOnHover>
             <Table.Thead>
@@ -63,7 +69,7 @@ export function WaitlistCard({ tournamentId }: { tournamentId: string }) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {data.map((entry) => (
+              {entries.map((entry) => (
                 <Table.Tr key={entry.id}>
                   <Table.Td>{entry.position}</Table.Td>
                   <Table.Td fw={500}>{entry.username}</Table.Td>

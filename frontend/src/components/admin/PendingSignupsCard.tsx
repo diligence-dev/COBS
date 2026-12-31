@@ -6,18 +6,24 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/client";
 import type { PendingSignupInfo } from "../../api/types";
-import { useApi } from "../../hooks/useApi";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { formatDeadline } from "../../utils/deadline";
 import { describeError } from "../../utils/errors";
 
 /** Unconfirmed signups waiting for their mail link; managers may only delete them. */
-export function PendingSignupsCard({ tournamentId }: { tournamentId: string }) {
+export function PendingSignupsCard({
+  tournamentId,
+  entries,
+  error,
+  refetch,
+}: {
+  tournamentId: string;
+  entries: PendingSignupInfo[] | null;
+  error: string | null;
+  refetch: () => Promise<string | null>;
+}) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const { data, error, refetch } = useApi<PendingSignupInfo[]>(
-    `/tournaments/${tournamentId}/pending-signups`
-  );
   const [target, setTarget] = useState<PendingSignupInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -47,10 +53,10 @@ export function PendingSignupsCard({ tournamentId }: { tournamentId: string }) {
   return (
     <Stack gap="md">
       {error && <Alert color="red">{error}</Alert>}
-      {data && data.length === 0 && (
+      {entries && entries.length === 0 && (
         <Text c="dimmed">{t("adminTournament.pendingEmpty")}</Text>
       )}
-      {data && data.length > 0 && (
+      {entries && entries.length > 0 && (
         <ScrollArea>
           <Table striped highlightOnHover>
             <Table.Thead>
@@ -62,7 +68,7 @@ export function PendingSignupsCard({ tournamentId }: { tournamentId: string }) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {data.map((pending) => (
+              {entries.map((pending) => (
                 <Table.Tr key={pending.id}>
                   <Table.Td fw={500}>{pending.username}</Table.Td>
                   <Table.Td>{pending.email}</Table.Td>

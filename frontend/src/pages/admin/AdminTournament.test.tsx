@@ -6,8 +6,9 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiFetch } from "../../api/client";
 import type {
-  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PaymentStatusEntry, PlayerSignupAnswers,
-  PodStandings, SignupQuestion, SignupSettings, StandingsEntry, TeamMember, TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
+  Area, Draft, DraftPhotoStatus, Match, OptimizerValues, PaymentStatusEntry, PendingSignupInfo,
+  PlayerSignupAnswers, PodStandings, SignupQuestion, SignupSettings, StandingsEntry, TeamMember,
+  TournamentDetail, TournamentOptimizerConfig, WaitlistEntry,
 } from "../../api/types";
 import type { AuthUser } from "../../hooks/useAuth";
 import { makeAuthUser } from "../../test/authUser";
@@ -158,6 +159,7 @@ let tournament: TournamentDetail;
 let drafts: Draft[];
 let matches: Record<string, Match[]>;
 let signupAnswers: PlayerSignupAnswers[];
+let pendingRows: PendingSignupInfo[];
 let waitlistRows: WaitlistEntry[];
 let signupSettings: SignupSettings;
 let paymentStatus: PaymentStatusEntry[];
@@ -182,6 +184,7 @@ beforeEach(() => {
   drafts = [];
   matches = {};
   signupAnswers = [];
+  pendingRows = [];
   waitlistRows = [];
   signupSettings = makeSignupSettings();
   paymentStatus = [];
@@ -201,6 +204,13 @@ beforeEach(() => {
       ));
       return { paid: body.paid } as never;
     }
+    const pendingDelete = path.match(/^\/tournaments\/t1\/pending-signups\/([^/]+)$/);
+    if (pendingDelete && init?.method === "DELETE") {
+      const deletedId = pendingDelete[1];
+      pendingRows = pendingRows.filter((entry) => entry.id !== deletedId);
+      waitlistRows = waitlistRows.filter((entry) => entry.id !== deletedId);
+      return {} as never;
+    }
     if (init?.method && init.method !== "GET") return {} as never;
     if (path === "/tournaments/t1") return tournament as never;
     if (path === "/tournaments/t1/team") return TEAM as never;
@@ -210,7 +220,7 @@ beforeEach(() => {
     if (path === "/tournaments/t1/signup-answers") return signupAnswers as never;
     if (path === "/tournaments/t1/signup-settings") return signupSettings as never;
     if (path === "/tournaments/t1/payment-status") return paymentStatus as never;
-    if (path === "/tournaments/t1/pending-signups") return [] as never;
+    if (path === "/tournaments/t1/pending-signups") return pendingRows as never;
     if (path === "/tournaments/t1/waitlist") return waitlistRows as never;
     if (path === "/tournaments/t1/optimizer-config") return OPTIMIZER_CONFIG as never;
     if (path === "/cubes" || path.endsWith("/votes/summary")) return [] as never;
@@ -842,6 +852,8 @@ describe("AdminTournament signup flow", () => {
     expect(screen.getByRole("tab", { name: de.adminTournament.signupAnswers })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: de.adminTournament.pendingSignups })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: de.adminTournament.waitlist })).not.toBeInTheDocument();
+    expect(calls("GET /tournaments/t1/pending-signups")).toBe(0);
+    expect(calls("GET /tournaments/t1/waitlist")).toBe(0);
   });
 
   it("shows questions card when the flag is on", async () => {
@@ -857,8 +869,58 @@ describe("AdminTournament signup flow", () => {
     const questionsTitle = screen.getByText(de.adminTournament.signupQuestions);
     expect(flowTitle.compareDocumentPosition(questionsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText(de.adminTournament.signupQuestionLocked)).toHaveLength(2);
-    expect(screen.getByRole("tab", { name: de.adminTournament.pendingSignups })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: de.adminTournament.waitlist })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.pendingSignups} (0)` })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.waitlist} (0)` })).toBeInTheDocument();
+  });
+
+  it("shows the number of pending signups and waitlist entries on the tabs", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    pendingRows = [{
+      id: "p1", username: "Anna", email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z",
+    }];
+    waitlistRows = [{
+      id: "w1", username: "Bea", email: "b@example.com", position: 1, created_at: "2026-12-28T17:04:00Z",
+    }];
+    renderPage();
+
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.pendingSignups} (1)` })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.waitlist} (1)` })).toBeInTheDocument();
+  });
+
+  it("updates the pending count after deleting an entry", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    pendingRows = [{
+      id: "p1", username: "Anna", email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z",
+    }];
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("tab", { name: `${de.adminTournament.pendingSignups} (1)` }));
+
+    const table = await screen.findByRole("table");
+    const row = within(table).getByRole("row", { name: /Anna/ });
+    await user.click(within(row).getByRole("button", { name: de.adminTournament.pendingDelete }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.pendingDelete }));
+
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.pendingSignups} (0)` })).toBeInTheDocument();
+  });
+
+  it("updates the waitlist count after deleting an entry", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    waitlistRows = [{
+      id: "w1", username: "Bea", email: "b@example.com", position: 1, created_at: "2026-12-28T17:04:00Z",
+    }];
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("tab", { name: `${de.adminTournament.waitlist} (1)` }));
+
+    const table = await screen.findByRole("table");
+    const row = within(table).getByRole("row", { name: /Bea/ });
+    await user.click(within(row).getByRole("button", { name: de.adminTournament.waitlistDelete }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.waitlistDelete }));
+
+    expect(await screen.findByRole("tab", { name: `${de.adminTournament.waitlist} (0)` })).toBeInTheDocument();
   });
 });
 
@@ -1028,7 +1090,7 @@ describe("AdminTournament waiting list", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("tab", { name: de.adminTournament.waitlist }));
+    await user.click(await screen.findByRole("tab", { name: `${de.adminTournament.waitlist} (1)` }));
 
     expect(await screen.findByText("Bea")).toBeInTheDocument();
     expect(screen.getByText("b@example.com")).toBeInTheDocument();

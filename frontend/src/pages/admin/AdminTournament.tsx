@@ -88,7 +88,7 @@ import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
 import { pick } from "../../utils/signupQuestions";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PlayerSignupAnswers, SignupSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PendingSignupInfo, PlayerSignupAnswers, SignupSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area, WaitlistEntry } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -1969,6 +1969,20 @@ export function AdminTournament() {
   const { data: signupSettings, refetch: refetchSignupSettings } = useApi<SignupSettings>(
     id ? `/tournaments/${id}/signup-settings` : null
   );
+  const {
+    data: pendingSignups,
+    error: pendingError,
+    refetch: refetchPending,
+  } = useApi<PendingSignupInfo[]>(
+    id && tournament?.signup_flow_enabled ? `/tournaments/${id}/pending-signups` : null
+  );
+  const {
+    data: waitlist,
+    error: waitlistError,
+    refetch: refetchWaitlist,
+  } = useApi<WaitlistEntry[]>(
+    id && tournament?.signup_flow_enabled ? `/tournaments/${id}/waitlist` : null
+  );
   const [activeTab, setActiveTab] = useState<string | null>("overview");
   // Whether the caller manages this tournament: the team answers 403 otherwise.
   const [access, setAccess] = useState<"checking" | "granted" | "denied">("checking");
@@ -2057,12 +2071,12 @@ export function AdminTournament() {
           )}
           {tournament.signup_flow_enabled && (
             <Tabs.Tab value="pending" leftSection={<IconMail size={16} />}>
-              {t("adminTournament.pendingSignups")}
+              {t("adminTournament.pendingSignups")}{pendingSignups ? ` (${pendingSignups.length})` : ""}
             </Tabs.Tab>
           )}
           {tournament.signup_flow_enabled && (
             <Tabs.Tab value="waitlist" leftSection={<IconClock size={16} />}>
-              {t("adminTournament.waitlist")}
+              {t("adminTournament.waitlist")}{waitlist ? ` (${waitlist.length})` : ""}
             </Tabs.Tab>
           )}
           <Tabs.Tab value="standings" leftSection={<IconTrophy size={16} />}>
@@ -2098,12 +2112,22 @@ export function AdminTournament() {
         )}
         {tournament.signup_flow_enabled && (
           <Tabs.Panel value="pending">
-            <PendingSignupsCard tournamentId={id} />
+            <PendingSignupsCard
+              tournamentId={id}
+              entries={pendingSignups}
+              error={pendingError}
+              refetch={refetchPending}
+            />
           </Tabs.Panel>
         )}
         {tournament.signup_flow_enabled && (
           <Tabs.Panel value="waitlist">
-            <WaitlistCard tournamentId={id} />
+            <WaitlistCard
+              tournamentId={id}
+              entries={waitlist}
+              error={waitlistError}
+              refetch={refetchWaitlist}
+            />
           </Tabs.Panel>
         )}
         <Tabs.Panel value="standings">
