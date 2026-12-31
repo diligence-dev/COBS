@@ -5,7 +5,7 @@ import { ApiError, apiFetch } from "../../api/client";
 import type { SignupQuestion, TournamentDetail } from "../../api/types";
 import de from "../../i18n/de.json";
 import { renderWithProviders } from "../../test/render";
-import { notifyError } from "../../utils/notify";
+import { notifyError, notifySuccess } from "../../utils/notify";
 import { SignupQuestionsCard } from "./SignupQuestionsCard";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -15,6 +15,7 @@ vi.mock("../../api/client", async (importOriginal) => {
 vi.mock("../../utils/notify", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 const mockFetch = vi.mocked(apiFetch);
+const mockNotifySuccess = vi.mocked(notifySuccess);
 const onRefetch = vi.fn();
 
 const question = {
@@ -76,6 +77,7 @@ beforeEach(() => {
   onRefetch.mockReset();
   onRefetch.mockResolvedValue(null);
   vi.mocked(notifyError).mockReset();
+  mockNotifySuccess.mockReset();
 });
 
 describe("SignupQuestionsCard", () => {
@@ -106,6 +108,7 @@ describe("SignupQuestionsCard", () => {
       }),
     }));
     expect(onRefetch).toHaveBeenCalled();
+    expect(mockNotifySuccess).toHaveBeenCalledWith(de.adminTournament.signupQuestionsSaved);
   });
 
   it("asks before dropping a saved question and sends the flag once confirmed", async () => {
@@ -125,6 +128,7 @@ describe("SignupQuestionsCard", () => {
       method: "PUT",
       body: JSON.stringify({ questions: [], delete_answered: true }),
     }));
+    expect(mockNotifySuccess).toHaveBeenCalledWith(de.adminTournament.signupQuestionsSaved);
   });
 
   it("cancelling the question keeps the draft and sends nothing", async () => {
@@ -308,6 +312,50 @@ describe("SignupQuestionsCard", () => {
       lockedAmountQuestion,
       regularQuestion,
     ]);
+  });
+
+  it("shows the locked amount prefill, saves edits and clears it to null", async () => {
+    const user = userEvent.setup();
+    const amountWithPrefill: SignupQuestion = { ...lockedAmountQuestion, prefill: "25€" };
+    const prefillTournament = {
+      id: "t1",
+      signup_questions: [lockedEmailQuestion, amountWithPrefill, regularQuestion],
+    } as unknown as TournamentDetail;
+    mockFetch.mockImplementation(async (_path, init) => {
+      const body = init?.body;
+      if (typeof body !== "string") throw new Error("expected request body");
+      return (JSON.parse(body) as { questions: SignupQuestion[] }).questions as never;
+    });
+    renderWithProviders(<SignupQuestionsCard tournament={prefillTournament} onRefetch={onRefetch} />);
+
+    const prefills = screen.getAllByLabelText(de.adminTournament.signupQuestionPrefill);
+    expect(prefills).toHaveLength(1);
+    const prefill = prefills[0];
+    expect(prefill).toHaveValue("25€");
+    expect(prefill).toHaveAttribute("maxlength", "200");
+    const amountCard = prefill.closest(".mantine-Card-root") as HTMLElement;
+    expect(within(amountCard).getByText("Beitrag")).toBeInTheDocument();
+    const emailCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[0]
+      .closest(".mantine-Card-root") as HTMLElement;
+    const regularCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[2]
+      .closest(".mantine-Card-root") as HTMLElement;
+    expect(within(emailCard).queryByLabelText(de.adminTournament.signupQuestionPrefill)).not.toBeInTheDocument();
+    expect(within(regularCard).queryByLabelText(de.adminTournament.signupQuestionPrefill)).not.toBeInTheDocument();
+
+    await user.clear(prefill);
+    await user.type(prefill, "30 €");
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect(sentQuestions()[1]).toEqual({ ...amountWithPrefill, prefill: "30 €" });
+    expect(sentQuestions()[0]).not.toHaveProperty("prefill");
+    expect(sentQuestions()[2]).not.toHaveProperty("prefill");
+
+    await user.clear(screen.getByLabelText(de.adminTournament.signupQuestionPrefill));
+    await user.click(screen.getByRole("button", { name: de.common.save }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(sentQuestions(1)[1].prefill).toBeNull();
   });
 
   it("sends locked rows and preserves them after saving", async () => {

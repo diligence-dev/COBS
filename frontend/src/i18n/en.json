@@ -400,14 +400,15 @@
     "playerOverdue": "Overdue",
     "signupFlowTitle": "Signup with mail, questions & payment",
     "signupFlowEnabled": "Enable mail confirmation, questions and payment",
-    "signupFlowHint": "Off: simple signup without questions, mails and payment.",
     "signupFlowSaved": "Signup features saved.",
     "signupFlowSaveFailed": "Could not save signup features.",
     "signupFlowPaymentDetailsMissing": "Please replace {payment_details} with the actual payment details.",
     "completionSubject": "Confirmation mail subject",
     "completionBody": "Confirmation mail body",
     "completionHint": "Placeholders: {name}, {event}, {amount}, {deadline}. Replace {payment_details} with the actual payment details before saving. Links (https://...) are linked automatically.",
-    "signupQuestionLocked": "Required (cannot be deleted)"
+    "signupQuestionLocked": "Required (cannot be deleted)",
+    "signupQuestionPrefill": "Prefill",
+    "signupQuestionsSaved": "Signup questions saved."
   },
   "team": {
     "title": "Team",

@@ -91,12 +91,11 @@ export function SignupFlowCard({
           checked={enabled}
           onChange={(e) => setEnabled(e.currentTarget.checked)}
         />
-        <Text size="sm" c="dimmed">{t("adminTournament.signupFlowHint")}</Text>
         {enabled && (
           <>
             <TextInput
               label={t("adminTournament.mailAddress")}
-              placeholder="turnier@example.com"
+              placeholder="club@example.com"
               value={address}
               onChange={(e) => setAddress(e.currentTarget.value)}
               required
@@ -127,23 +126,21 @@ export function SignupFlowCard({
               description={settings?.password_set ? t("adminTournament.mailPasswordSet") : undefined}
               required={settings !== null && !settings.password_set}
             />
-            <Group align="flex-start" gap="sm" grow>
-              <NumberInput
-                label={t("adminTournament.mailExpiryHours")}
-                value={expiryHours}
-                onChange={setExpiryHours}
-                min={1}
-                max={720}
-              />
-              <NumberInput
-                label={t("adminTournament.capacity")}
-                description={t("adminTournament.capacityHint")}
-                value={capacity}
-                onChange={setCapacity}
-                min={1}
-                allowDecimal={false}
-              />
-            </Group>
+            <NumberInput
+              label={t("adminTournament.mailExpiryHours")}
+              value={expiryHours}
+              onChange={setExpiryHours}
+              min={1}
+              max={720}
+            />
+            <NumberInput
+              label={t("adminTournament.capacity")}
+              description={t("adminTournament.capacityHint")}
+              value={capacity}
+              onChange={setCapacity}
+              min={1}
+              allowDecimal={false}
+            />
             <NumberInput
               label={t("adminTournament.paymentDeadlineDays")}
               value={deadlineDays}

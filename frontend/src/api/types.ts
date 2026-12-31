@@ -43,6 +43,8 @@ export interface SignupQuestion {
   options: SignupQuestionOption[];
   /** Locked rows use "email" or "amount"; regular questions have null. */
   system_key?: "email" | "amount" | null;
+  /** Prefill for the locked amount question only. */
+  prefill?: string | null;
 }
 
 /** One answer sent with a signup. */

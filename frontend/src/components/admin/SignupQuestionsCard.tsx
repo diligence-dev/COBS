@@ -9,7 +9,7 @@ import type { SignupQuestion, SignupQuestionKind, SignupQuestionOption, Tourname
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { describeFailure } from "../../utils/errors";
 import { questionProblem } from "../../utils/signupQuestions";
-import { notifyError } from "../../utils/notify";
+import { notifyError, notifySuccess } from "../../utils/notify";
 
 /** One question while editing; `id` is missing until the server has saved it. */
 type QuestionDraft = Omit<SignupQuestion, "id"> & { id?: string };
@@ -98,6 +98,7 @@ export function SignupQuestionsCard({
       setQuestions(saved);
       setSavedIds(saved.map((question) => question.id));
       setShowProblems(false);
+      notifySuccess(t("adminTournament.signupQuestionsSaved"));
       onRefetch();
     } catch (e) {
       notifyError(describeFailure(e, t("adminTournament.saveSignupQuestionsFailed"), t));
@@ -188,6 +189,16 @@ export function SignupQuestionsCard({
                     onChange={(e) => update(index, { help_en: e.currentTarget.value })}
                   />
                 </SimpleGrid>
+                {question.system_key === "amount" && (
+                  <TextInput
+                    label={t("adminTournament.signupQuestionPrefill")}
+                    maxLength={200}
+                    value={question.prefill ?? ""}
+                    onChange={(e) => update(index, {
+                      prefill: e.currentTarget.value === "" ? null : e.currentTarget.value,
+                    })}
+                  />
+                )}
                 {!locked && question.kind === "checkboxes" && (
                   <Stack gap="xs">
                     <Text size="sm" fw={500}>{t("adminTournament.signupQuestionOptions")}</Text>

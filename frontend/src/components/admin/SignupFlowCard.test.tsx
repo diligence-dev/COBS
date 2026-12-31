@@ -78,7 +78,6 @@ describe("SignupFlowCard", () => {
     expect(screen.getByText(de.adminTournament.signupFlowTitle)).toBeInTheDocument();
     const toggle = screen.getByRole("switch", { name: de.adminTournament.signupFlowEnabled });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText(de.adminTournament.signupFlowHint)).toBeInTheDocument();
     expect(screen.queryByLabelText(de.adminTournament.mailAddress)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(de.adminTournament.completionSubject)).not.toBeInTheDocument();
 
@@ -94,6 +93,7 @@ describe("SignupFlowCard", () => {
     const subject = label(de.adminTournament.completionSubject);
     const body = label(de.adminTournament.completionBody);
     expect(address).toHaveValue("");
+    expect(address).toHaveAttribute("placeholder", "club@example.com");
     expect(host).toHaveValue("");
     expect(port).toHaveValue("465");
     expect(password).toBeRequired();
@@ -128,6 +128,24 @@ describe("SignupFlowCard", () => {
     ]);
     expect(onRefetch).toHaveBeenCalled();
     expect(mockNotifySuccess).toHaveBeenCalledWith(de.adminTournament.signupFlowSaved);
+  });
+
+  it("renders expiry hours and capacity as standalone fields with the capacity hint", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <SignupFlowCard tournament={baseTournament} settings={settings} onRefetch={onRefetch} />
+    );
+
+    await user.click(screen.getByRole("switch", { name: de.adminTournament.signupFlowEnabled }));
+
+    const expiry = label(de.adminTournament.mailExpiryHours);
+    const capacity = label(de.adminTournament.capacity);
+    expect(expiry.closest(".mantine-Group-root")).toBeNull();
+    expect(capacity.closest(".mantine-Group-root")).toBeNull();
+    expect(
+      expiry.compareDocumentPosition(capacity) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(screen.getByText(de.adminTournament.capacityHint)).toBeInTheDocument();
   });
 
   it("disabling sends only enabled:false", async () => {
