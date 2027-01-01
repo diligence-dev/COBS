@@ -285,6 +285,7 @@ class SignupQuestionsUpdate(BaseModel):
 class JoinQuestions(BaseModel):
     questions: list[SignupQuestionResponse]
     email_required: bool
+    capacity: int | None
 
 
 class SignupAnswerResponse(BaseModel):

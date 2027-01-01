@@ -208,6 +208,7 @@ export function JoinLinkPage() {
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} invalidIds={signup.invalidIds} error={signup.error} loading={signup.loading}
               submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
+              capacity={info.capacity}
               email={signup.email} emailInvalid={signup.emailInvalid} onEmailChange={signup.setEmail}
               onAnswersChange={signup.changeAnswers}
               onBack={signup.back} onSubmit={() => submit(kind)} />

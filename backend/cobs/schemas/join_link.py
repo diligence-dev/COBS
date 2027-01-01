@@ -21,6 +21,7 @@ class JoinLinkInfo(BaseModel):
     guests: list[JoinLinkGuest]
     signup_questions: list[SignupQuestionResponse]
     email_required: bool
+    capacity: int | None
 
 
 class GuestJoinRequest(AnswersBody):

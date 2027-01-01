@@ -21,6 +21,7 @@ export function JoinPage() {
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [capacity, setCapacity] = useState<number | null>(null);
   const { user, setToken } = useAuth();
   const signup = useSignupFlow(t("join.joinFailed"), user?.email ?? "");
   const navigate = useNavigate();
@@ -97,6 +98,7 @@ export function JoinPage() {
         return;
       }
       if (check.email) signup.setEmail(check.email);
+      setCapacity(loaded.capacity);
       signup.begin(loaded.questions, loaded.email_required);
     });
   };
@@ -142,6 +144,7 @@ export function JoinPage() {
             <SignupQuestionsStep questions={signup.questions} answers={signup.answers}
               missingIds={signup.missingIds} invalidIds={signup.invalidIds} error={signup.error} loading={signup.loading}
               submitLabel={t("join.joinButton")} emailRequired={signup.emailRequired}
+              capacity={capacity}
               email={signup.email} emailInvalid={signup.emailInvalid} onEmailChange={signup.setEmail}
               onAnswersChange={signup.changeAnswers}
               onBack={signup.back} onSubmit={() => void submit(user ? joinAuthenticated : joinAnonymous)} />

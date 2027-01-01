@@ -244,6 +244,7 @@ async def join_questions(join_code: str, db: AsyncSession = Depends(get_db)):
     return JoinQuestions(
         questions=await visible_questions(db, tournament),
         email_required=tournament.signup_flow_enabled,
+        capacity=tournament.capacity,
     )
 
 

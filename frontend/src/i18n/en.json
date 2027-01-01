@@ -52,6 +52,7 @@
     "joinButton": "Join",
     "questionsTitle": "Signup questions",
     "questionsHint": "Please answer the tournament's questions; you join after submitting them.",
+    "capacityNote": "Maximum {{capacity}} people, further signups are put onto the waiting list",
     "answersMissing": "Please answer: {{questions}}",
     "answerRequired": "Please answer",
     "emailInvalid": "Please enter a valid email address",

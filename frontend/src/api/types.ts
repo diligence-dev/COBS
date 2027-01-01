@@ -158,12 +158,14 @@ export interface JoinLinkInfo {
   guests: JoinLinkGuest[];
   signup_questions: SignupQuestion[];
   email_required: boolean;
+  capacity: number | null;
 }
 
 /** GET /tournaments/join-questions: the event's questions and whether a mail address is required. */
 export interface JoinQuestions {
   questions: SignupQuestion[];
   email_required: boolean;
+  capacity: number | null;
 }
 
 /** 202 response when a signup must confirm its mail address first. */

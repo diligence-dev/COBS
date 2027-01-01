@@ -70,7 +70,7 @@ describe("JoinPage", () => {
   });
 
   it("sends the username exactly as typed", async () => {
-    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
+    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false, capacity: null });
     mockFetch.mockResolvedValueOnce({ access_token: "tok" });
     renderWithProviders(<JoinPage />);
 
@@ -95,7 +95,7 @@ describe("JoinPage", () => {
           required: true,
           options: [],
           system_key: null,
-        }], email_required: false }
+        }], email_required: false, capacity: null }
         : path === "/tournaments/join-check" ? { already_joined: false } : { access_token: "tok" }
     );
     renderWithProviders(<JoinPage />);
@@ -121,6 +121,21 @@ describe("JoinPage", () => {
     expect(body.answers).toEqual([{ question_id: "q1", text: "Burn" }]);
   });
 
+  it("shows the capacity note on the questions step", async () => {
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/tournaments/join-questions")) {
+        return { questions: [], email_required: true, capacity: 16 };
+      }
+      if (path === "/tournaments/join-check") return { already_joined: false };
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWithProviders(<JoinPage />);
+
+    await fillAnonymousForm("neu", "geheim123");
+
+    expect(await screen.findByText(de.join.capacityNote.replace("{{capacity}}", "16"))).toBeInTheDocument();
+  });
+
   it("checks the password before it shows the signup questions", async () => {
     mockFetch.mockImplementation(async (path: string) => {
       if (path.startsWith("/tournaments/join-questions")) {
@@ -134,7 +149,7 @@ describe("JoinPage", () => {
           required: true,
           options: [],
           system_key: null,
-        }], email_required: false };
+        }], email_required: false, capacity: null };
       }
       if (path === "/tournaments/join-check") throw new ApiError(422, "password: mindestens 8 Zeichen");
       return { access_token: "tok" };
@@ -162,7 +177,7 @@ describe("JoinPage", () => {
           required: true,
           options: [],
           system_key: null,
-        }], email_required: false }
+        }], email_required: false, capacity: null }
         : path === "/tournaments/join-check" ? { already_joined: false } : { access_token: "tok" }
     );
     renderWithProviders(<JoinPage />);
@@ -180,7 +195,7 @@ describe("JoinPage", () => {
 
   it("names the unanswered question below the join button and marks its field", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") return { access_token: "tok" };
       return undefined;
@@ -207,7 +222,7 @@ describe("JoinPage", () => {
   });
 
   it("shows the server message with the form's field label when the input is rejected", async () => {
-    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
+    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false, capacity: null });
     mockFetch.mockRejectedValueOnce(new ApiError(422, "password: mindestens 8 Zeichen"));
     renderWithProviders(<JoinPage />);
 
@@ -236,7 +251,7 @@ describe("JoinPage", () => {
 
   it("sends names only when filled", async () => {
     mockFetch.mockImplementation(async (path: string) =>
-      path.startsWith("/tournaments/join-questions") ? { questions: [], email_required: false } : { access_token: "tok" }
+      path.startsWith("/tournaments/join-questions") ? { questions: [], email_required: false, capacity: null } : { access_token: "tok" }
     );
     const { unmount } = renderWithProviders(<JoinPage />);
     await fillAnonymousForm("Max", "geheim123");
@@ -255,7 +270,7 @@ describe("JoinPage", () => {
   });
 
   it("leaves out names of only spaces", async () => {
-    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
+    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false, capacity: null });
     mockFetch.mockResolvedValueOnce({ access_token: "tok" });
     renderWithProviders(<JoinPage />);
     await fillAnonymousForm("Max", "geheim123", { first: "   ", last: " " });
@@ -276,7 +291,7 @@ describe("JoinPage", () => {
   });
 
   it("explains a missing name for a new account", async () => {
-    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
+    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false, capacity: null });
     mockFetch.mockRejectedValueOnce(new ApiError(422, "first_name: Field required; last_name: Field required"));
     renderWithProviders(<JoinPage />);
 
@@ -288,7 +303,7 @@ describe("JoinPage", () => {
   it("logged-in player who already joined skips the questions", async () => {
     authUser = makeAuthUser({ username: "Chris" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-by-code-check") return { already_joined: true };
       if (path === "/tournaments/join-by-code") return { ok: true, tournament_id: "t7" };
       throw new Error(`unexpected request ${path}`);
@@ -311,7 +326,7 @@ describe("JoinPage", () => {
   it("encodes the join code in the questions URL", async () => {
     authUser = makeAuthUser({ username: "Chris" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false, capacity: null };
       if (path === "/tournaments/join-by-code") return { ok: true, tournament_id: "t7" };
       throw new Error(`unexpected request ${path}`);
     });
@@ -327,7 +342,7 @@ describe("JoinPage", () => {
   it("logged-in user sees a closed registration before any question", async () => {
     authUser = makeAuthUser({ username: "Chris" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-by-code-check") throw new ApiError(400, "Anmeldung ist geschlossen");
       throw new Error(`unexpected request ${path}`);
     });
@@ -346,7 +361,7 @@ describe("JoinPage", () => {
 
   it("new account goes on to the questions after the check", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       throw new Error(`unexpected request ${path}`);
     });
@@ -364,7 +379,7 @@ describe("JoinPage", () => {
 
   it("existing account that already joined skips the questions", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: true };
       if (path === "/tournaments/join") return { access_token: "tok" };
       throw new Error(`unexpected request ${path}`);
@@ -383,7 +398,7 @@ describe("JoinPage", () => {
 
   it("shows a failed direct join after the check on the form", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [consentQuestion], email_required: false, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: true };
       if (path === "/tournaments/join") throw new ApiError(400, "Anmeldung ist geschlossen");
       throw new Error(`unexpected request ${path}`);
@@ -401,7 +416,7 @@ describe("JoinPage", () => {
   it("without questions no check is sent", async () => {
     authUser = makeAuthUser({ username: "Chris" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false, capacity: null };
       if (path === "/tournaments/join-by-code") return { ok: true, tournament_id: "t7" };
       throw new Error(`unexpected request ${path}`);
     });
@@ -418,7 +433,7 @@ describe("JoinPage", () => {
   it("pre-fills a logged-in account's mail address and joins without questions", async () => {
     authUser = makeAuthUser({ email: "anna@example.com" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-by-code-check") return { already_joined: false };
       if (path === "/tournaments/join-by-code") return { ok: true, tournament_id: "t1" };
       throw new Error(`unexpected request ${path}`);
@@ -457,7 +472,7 @@ describe("JoinPage", () => {
     };
     mockFetch.mockImplementation(async (path: string) => {
       if (path.startsWith("/tournaments/join-questions")) {
-        return { questions: [lockedEmail, lockedAmount], email_required: true };
+        return { questions: [lockedEmail, lockedAmount], email_required: true, capacity: null };
       }
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") return { access_token: "tok" };
@@ -489,7 +504,7 @@ describe("JoinPage", () => {
 
   it("asks an anonymous player for a mail address when the event requires one", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") return { access_token: "tok" };
       throw new Error(`unexpected request ${path}`);
@@ -515,7 +530,7 @@ describe("JoinPage", () => {
   it("shows the staging screen on a 202 and resends the same join", async () => {
     const pending = { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") return pending;
       throw new Error(`unexpected request ${path}`);
@@ -549,7 +564,7 @@ describe("JoinPage", () => {
   it("stages a logged-in join-by-code without navigating", async () => {
     authUser = makeAuthUser({ email: "anna@example.com" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-by-code-check") return { already_joined: false };
       if (path === "/tournaments/join-by-code") {
         return { email: "anna@example.com", expires_at: "2026-12-29T17:04:00Z" };
@@ -569,7 +584,7 @@ describe("JoinPage", () => {
   });
 
   it("shows the localised text when the mail could not be sent", async () => {
-    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false });
+    mockFetch.mockResolvedValueOnce({ questions: [], email_required: false, capacity: null });
     mockFetch.mockRejectedValueOnce(new ApiError(502, "Mail server down"));
     renderWithProviders(<JoinPage />);
 
@@ -582,7 +597,7 @@ describe("JoinPage", () => {
 
   it("asks for a valid mail address before it sends the join", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       throw new Error(`unexpected request ${path}`);
     });
@@ -602,7 +617,7 @@ describe("JoinPage", () => {
 
   it("goes back from the staging screen to correct the mail address", async () => {
     mockFetch.mockImplementation(async (path: string, init?: RequestInit) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") {
         return { email: JSON.parse(String(init?.body)).email, expires_at: "2026-12-29T17:04:00Z" };
@@ -635,7 +650,7 @@ describe("JoinPage", () => {
   it("shows the mail-sent screen after a logged-in instant join and resends", async () => {
     authUser = makeAuthUser({ username: "Chris", email: "chris@example.com" });
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false, capacity: null };
       if (path === "/tournaments/join-by-code") {
         return { ok: true, tournament_id: "t7", completion_mail_sent: true };
       }
@@ -660,7 +675,7 @@ describe("JoinPage", () => {
 
   it("shows the mail-sent screen after an anonymous instant join and sets the token", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: true, capacity: null };
       if (path === "/tournaments/join-check") return { already_joined: false };
       if (path === "/tournaments/join") {
         return { access_token: "tok", user_id: "u1", tournament_id: "t7", completion_mail_sent: true };
@@ -684,7 +699,7 @@ describe("JoinPage", () => {
 
   it("navigates after a join without a completion mail", async () => {
     mockFetch.mockImplementation(async (path: string) => {
-      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false };
+      if (path.startsWith("/tournaments/join-questions")) return { questions: [], email_required: false, capacity: null };
       if (path === "/tournaments/join") {
         return { access_token: "tok", user_id: "u1", tournament_id: "t7", completion_mail_sent: false };
       }
@@ -711,7 +726,7 @@ describe("JoinPage", () => {
     };
     mockFetch.mockImplementation(async (path: string) => {
       if (path.startsWith("/tournaments/join-questions")) {
-        return { questions: [lockedEmail, lockedAmount], email_required: true };
+        return { questions: [lockedEmail, lockedAmount], email_required: true, capacity: null };
       }
       if (path === "/tournaments/join-check") return { already_joined: false, email: "clara@example.com" };
       if (path === "/tournaments/join") {

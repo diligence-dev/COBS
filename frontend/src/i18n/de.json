@@ -52,6 +52,7 @@
     "joinButton": "Beitreten",
     "questionsTitle": "Anmeldefragen",
     "questionsHint": "Bitte beantworte die Fragen des Turniers; erst danach trittst du bei.",
+    "capacityNote": "Maximal {{capacity}} Personen, weitere Anmeldungen kommen auf die Warteliste",
     "answersMissing": "Bitte beantworte noch: {{questions}}",
     "answerRequired": "Bitte beantworten",
     "emailInvalid": "Bitte eine gültige E-Mail-Adresse angeben",

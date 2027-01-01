@@ -15,6 +15,7 @@ export function SignupQuestionsStep({
   loading,
   submitLabel,
   emailRequired,
+  capacity = null,
   email,
   emailInvalid = false,
   onEmailChange,
@@ -32,6 +33,7 @@ export function SignupQuestionsStep({
   loading: boolean;
   submitLabel: string;
   emailRequired: boolean;
+  capacity?: number | null;
   email: string;
   /** The last submit found the mail address missing or malformed. */
   emailInvalid?: boolean;
@@ -59,6 +61,9 @@ export function SignupQuestionsStep({
           <Text fw={500}>{t("join.questionsTitle")}</Text>
           <Text size="sm" c="dimmed">{t("join.questionsHint")}</Text>
         </Stack>
+        {capacity !== null && emailRequired && (
+          <Alert color="blue" variant="light">{t("join.capacityNote", { capacity })}</Alert>
+        )}
         <SignupQuestionFields questions={answerableQuestions(questions)} answers={answers} onChange={onAnswersChange}
           errors={Object.fromEntries([
             ...missingIds.map((id) => [id, t("join.answerRequired")]),

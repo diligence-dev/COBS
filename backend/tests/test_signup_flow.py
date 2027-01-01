@@ -27,6 +27,17 @@ from tests.conftest import PW, TestSession
 from tests.mail_helpers import fake_mail, make_mail_tournament, staged
 
 
+async def test_join_questions_expose_capacity(client):
+    ah = await admin_headers(client)
+    tid, token = await make_mail_tournament(client, ah, capacity=16)
+    code = (await client.get(f"/tournaments/{tid}")).json()["join_code"]
+
+    resp = await client.get(f"/tournaments/join-questions?join_code={code}")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["capacity"] == 16
+
+
 async def test_signup_flow_columns(db_session):
     t = Tournament.__table__.c
     q = SignupQuestion.__table__.c
@@ -454,7 +465,11 @@ async def test_disable_only_flips_flag_and_keeps_values(
         params={"join_code": tournament["join_code"]},
     )
     assert join_questions.status_code == 200, join_questions.text
-    assert join_questions.json() == {"questions": [], "email_required": False}
+    assert join_questions.json() == {
+        "questions": [],
+        "email_required": False,
+        "capacity": 10,
+    }
 
     token = (
         await client.get(f"/tournaments/{tid}/join-link", headers=ah)
@@ -723,7 +738,11 @@ async def test_join_questions_empty_when_flow_off(client):
         "/tournaments/join-questions", params={"join_code": code}
     )
     assert by_code.status_code == 200, by_code.text
-    assert by_code.json() == {"questions": [], "email_required": False}
+    assert by_code.json() == {
+        "questions": [],
+        "email_required": False,
+        "capacity": None,
+    }
 
     by_link = await client.get(f"/join-links/{token}")
     assert by_link.status_code == 200, by_link.text

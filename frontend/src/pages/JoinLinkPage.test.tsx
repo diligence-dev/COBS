@@ -44,6 +44,7 @@ const casualInfo: JoinLinkInfo = {
   guests: [{ tournament_player_id: "tp1", username: "Anna" }],
   signup_questions: [],
   email_required: false,
+  capacity: null,
 };
 let info: JoinLinkInfo | Error;
 /** Answers for POSTs by path; anything else fails the test. */
@@ -373,7 +374,7 @@ describe("JoinLinkPage", () => {
     };
     info = {
       ...casualInfo, is_casual: false, guests: [], email_required: true,
-      signup_questions: [lockedEmail, lockedAmount],
+      signup_questions: [lockedEmail, lockedAmount], capacity: 5,
     };
     posts["/join-links/tok1/account/check"] = { already_joined: false };
     posts["/join-links/tok1/account"] = { access_token: "acc-tok", user_id: "u1" };
@@ -383,6 +384,7 @@ describe("JoinLinkPage", () => {
     await userEvent.type(screen.getByLabelText(de.join.password, { exact: false }), "geheim123");
     await userEvent.click(screen.getByRole("button", { name: "Mit Account beitreten" }));
 
+    expect(await screen.findByText(de.join.capacityNote.replace("{{capacity}}", "5"))).toBeInTheDocument();
     const email = await screen.findByLabelText("Turniermail", { exact: false });
     await userEvent.type(email, "anna@example.com");
     await userEvent.type(screen.getByRole("textbox", { name: "Beitrag" }), "10 €");

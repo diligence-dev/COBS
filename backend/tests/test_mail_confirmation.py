@@ -318,6 +318,7 @@ async def test_join_questions_reports_email_required(client):
     r = await client.get(f"/tournaments/join-questions?join_code={code}")
     assert r.status_code == 200
     assert r.json()["email_required"] is True and len(r.json()["questions"]) == 3
+    assert r.json()["capacity"] is None
 
 
 async def test_join_link_info_reports_email_required(client):
@@ -326,6 +327,7 @@ async def test_join_link_info_reports_email_required(client):
     r = await client.get(f"/join-links/{token}")
     assert r.status_code == 200
     assert r.json()["email_required"] is True
+    assert r.json()["capacity"] is None
 
 
 async def test_manager_lists_and_deletes_pending(client, monkeypatch):

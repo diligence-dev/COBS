@@ -128,6 +128,7 @@ async def join_link_info(token: str, db: AsyncSession = Depends(get_db)):
         guests=guests,
         signup_questions=await visible_questions(db, tournament),
         email_required=tournament.signup_flow_enabled,
+        capacity=tournament.capacity,
     )
 
 

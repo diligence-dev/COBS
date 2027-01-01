@@ -5,6 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cobs.models.tournament import Tournament
 from cobs.models.user import User
 from tests.casual_helpers import add_account_players, admin_headers, make_casual, make_cube
 from tests.conftest import NAMES, PW
@@ -101,6 +102,19 @@ class TestJoinLinkInfo:
             await _guest(client, token, name)
         r = await client.get(f"/join-links/{token}")
         assert [g["username"] for g in r.json()["guests"]] == ["anna", "Max", "Zoe"]
+
+    async def test_info_exposes_capacity(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        _, tid, token = await _casual(client)
+        r = await client.get(f"/join-links/{token}")
+        assert r.json()["capacity"] is None
+
+        tournament = await db_session.get(Tournament, uuid.UUID(tid))
+        tournament.capacity = 16
+        await db_session.commit()
+        r = await client.get(f"/join-links/{token}")
+        assert r.json()["capacity"] == 16
 
     async def test_unknown_token_404(self, client: AsyncClient):
         r = await client.get("/join-links/gibt-es-nicht")

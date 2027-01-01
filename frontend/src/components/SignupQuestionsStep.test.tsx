@@ -26,7 +26,7 @@ const lockedAmount: SignupQuestion = {
   help_de: "Help", help_en: "Help", options: [], system_key: "amount",
 };
 
-function renderStep(emailRequired: boolean, email = "anna@example.com") {
+function renderStep(emailRequired: boolean, capacity: number | null, email = "anna@example.com") {
   return renderWithProviders(
     <SignupQuestionsStep
       questions={[required]}
@@ -37,6 +37,7 @@ function renderStep(emailRequired: boolean, email = "anna@example.com") {
       loading={false}
       submitLabel="Join"
       emailRequired={emailRequired}
+      capacity={capacity}
       email={email}
       onEmailChange={() => {}}
       onAnswersChange={() => {}}
@@ -48,7 +49,7 @@ function renderStep(emailRequired: boolean, email = "anna@example.com") {
 
 describe("SignupQuestionsStep", () => {
   it("asks for the mail address before the organizer's questions", () => {
-    renderStep(true);
+    renderStep(true, null);
 
     const field = screen.getByLabelText(de.join.emailLabel, { exact: false });
     expect(field).toHaveValue("anna@example.com");
@@ -58,7 +59,7 @@ describe("SignupQuestionsStep", () => {
   });
 
   it("hides the mail field when the event does not require one", () => {
-    renderStep(false);
+    renderStep(false, null);
 
     expect(screen.queryByLabelText(de.join.emailLabel, { exact: false })).toBeNull();
     expect(screen.getByLabelText(required.text_de, { exact: false })).toBeInTheDocument();
@@ -98,6 +99,21 @@ describe("SignupQuestionsStep", () => {
     expect(amount).toBeRequired();
     expect(amount).toHaveAccessibleDescription("Help");
     expect(email.compareDocumentPosition(amount) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the capacity note when a capacity is set and the flow is on", () => {
+    renderStep(true, 16);
+
+    expect(screen.getByText(de.join.capacityNote.replace("{{capacity}}", "16"))).toBeInTheDocument();
+  });
+
+  it("hides the capacity note without a capacity or without the flow", () => {
+    const { unmount } = renderStep(true, null);
+    expect(screen.queryByRole("alert")).toBeNull();
+    unmount();
+
+    renderStep(false, 16);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("falls back to the join hint when the locked email help is empty", () => {
