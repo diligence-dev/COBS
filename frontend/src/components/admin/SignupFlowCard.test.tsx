@@ -150,6 +150,7 @@ describe("SignupFlowCard", () => {
       expiry.compareDocumentPosition(capacity) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(screen.getByText(de.adminTournament.capacityHint)).toBeInTheDocument();
+    expect(screen.getByText("Leer = unbegrenzt.")).toBeInTheDocument();
   });
 
   it("disabling sends only enabled:false", async () => {

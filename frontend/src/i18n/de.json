@@ -388,7 +388,7 @@
     "mailPassword": "Passwort",
     "mailPasswordSet": "Passwort gesetzt; leer lassen zum Beibehalten.",
     "capacity": "Platzlimit",
-    "capacityHint": "Braucht aktivierte Anmeldefunktionen; leer = unbegrenzt.",
+    "capacityHint": "Leer = unbegrenzt.",
     "waitlist": "Warteliste",
     "waitlistPosition": "Position",
     "waitlistSubmitted": "Angemeldet",

@@ -388,7 +388,7 @@
     "mailPassword": "Password",
     "mailPasswordSet": "Password set; leave empty to keep it.",
     "capacity": "Capacity",
-    "capacityHint": "Needs active signup features; empty = unlimited.",
+    "capacityHint": "Empty = unlimited.",
     "waitlist": "Waiting list",
     "waitlistPosition": "Position",
     "waitlistSubmitted": "Submitted",
