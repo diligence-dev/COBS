@@ -527,7 +527,7 @@ describe("JoinPage", () => {
     await userEvent.type(email, "anna@example.com");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
 
-    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(await screen.findByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
     expect(screen.getByText(de.join.pendingTitle)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(setToken).not.toHaveBeenCalled();
@@ -542,7 +542,7 @@ describe("JoinPage", () => {
     await userEvent.click(screen.getByRole("button", { name: de.join.pendingResend }));
     await waitFor(() => expect(joinBodies()).toHaveLength(2));
     expect(joinBodies()[1]).toEqual(joinBodies()[0]);
-    expect(screen.getByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(screen.getByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
     expect(setToken).not.toHaveBeenCalled();
   });
 
@@ -563,7 +563,7 @@ describe("JoinPage", () => {
     await screen.findByLabelText(de.join.emailLabel, { exact: false });
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
 
-    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(await screen.findByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: de.join.joinButton })).toBeNull();
   });
@@ -614,7 +614,7 @@ describe("JoinPage", () => {
     await fillAnonymousForm("neu", "geheim123");
     await userEvent.type(await screen.findByLabelText(de.join.emailLabel, { exact: false }), "anna@exmaple.com");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
-    expect(await screen.findByText(/Mail an anna@exmaple.com geschickt/)).toBeInTheDocument();
+    expect(await screen.findByText(de.join.pendingSent.replace("{{email}}", "anna@exmaple.com"))).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: de.join.pendingEdit }));
 
@@ -624,7 +624,7 @@ describe("JoinPage", () => {
     await userEvent.type(email, "anna@example.com");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
 
-    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(await screen.findByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
     const bodies = mockFetch.mock.calls
       .filter(([path]) => path === "/tournaments/join")
       .map(([, options]) => JSON.parse(String(options?.body)));

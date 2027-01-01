@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Container, Paper, Stack, Title } from "@mantine/core";
+import { Alert, Button, Container, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, apiFetch } from "../api/client";
 import type { ConfirmResponse } from "../api/types";
-import { SignupPendingStep } from "../components/SignupPendingStep";
 import { useAuth } from "../hooks/useAuth";
 import { describeFailure } from "../utils/errors";
+import { notifySuccess } from "../utils/notify";
 
 /** The page behind a confirmation mail: confirms only when the button is clicked. */
 export function ConfirmPage() {
@@ -31,6 +31,7 @@ export function ConfirmPage() {
         return;
       }
       navigate(`/tournament/${res.tournament_id}`);
+      notifySuccess(t("join.confirmSuccessTitle"));
     } catch (err: unknown) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
         setMessage(t("join.confirmInvalid"));
@@ -62,8 +63,22 @@ export function ConfirmPage() {
     <Container size={420} py="xl">
       <Paper withBorder p="md" radius="md">
         {completed ? (
-          <SignupPendingStep email={completed.email} expiresAt={null}
-            onResend={() => void resend()} loading={loading} error={error} />
+          <Stack>
+            <Title order={2}>{t("join.confirmSuccessTitle")}</Title>
+            <Text>{t("join.pendingSent", { email: completed.email })}</Text>
+            <Text size="sm" c="dimmed">{t("join.pendingSpam")}</Text>
+            <Text size="sm">{t("join.pendingResendHint")}</Text>
+            <Button fullWidth loading={loading} onClick={() => void resend()}>
+              {t("join.pendingResend")}
+            </Button>
+            <Button fullWidth variant="default" disabled={loading}
+              onClick={() => navigate(`/tournament/${completed.tournamentId}`)}>
+              {t("join.confirmGoToTournament")}
+            </Button>
+            {error && (
+              <Alert color="red" icon={<IconAlertCircle size={16} />}>{error}</Alert>
+            )}
+          </Stack>
         ) : (
           <Stack>
             <Title order={2}>{t("join.confirmTitle")}</Title>

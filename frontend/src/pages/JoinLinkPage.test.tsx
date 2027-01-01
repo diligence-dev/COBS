@@ -411,7 +411,7 @@ describe("JoinLinkPage", () => {
     await userEvent.type(email, "anna@example.com");
     await userEvent.click(screen.getByRole("button", { name: de.join.joinButton }));
 
-    expect(await screen.findByText(/Mail an anna@example.com geschickt/)).toBeInTheDocument();
+    expect(await screen.findByText(de.join.pendingSent.replace("{{email}}", "anna@example.com"))).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(setToken).not.toHaveBeenCalled();
 

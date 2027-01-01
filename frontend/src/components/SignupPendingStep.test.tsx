@@ -26,7 +26,7 @@ describe("SignupPendingStep", () => {
   it("shows the generic copy and the resend button without a deadline", () => {
     renderStep();
 
-    expect(screen.getByText("Wir haben eine Mail an anna@example.com geschickt, bitte folge den Anweisungen darin.")).toBeInTheDocument();
+    expect(screen.getByText("Wir haben eine Mail mit weiteren Details und ggf. Zahlungshinweisen an anna@example.com geschickt. Bitte schau in deinen Mails nach.")).toBeInTheDocument();
     expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mail erneut senden" })).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe("SignupPendingStep", () => {
   it("shows the generic copy and no deadline when the signup is waitlisted", () => {
     renderStep(null, "bea@example.com");
 
-    expect(screen.getByText("Wir haben eine Mail an bea@example.com geschickt, bitte folge den Anweisungen darin.")).toBeInTheDocument();
+    expect(screen.getByText("Wir haben eine Mail mit weiteren Details und ggf. Zahlungshinweisen an bea@example.com geschickt. Bitte schau in deinen Mails nach.")).toBeInTheDocument();
     expect(screen.queryByText(/innerhalb von/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
     expect(screen.queryByText(/01\.01\.1970/)).not.toBeInTheDocument();
@@ -57,7 +57,7 @@ describe("SignupPendingStep", () => {
     await i18n.changeLanguage("en");
     renderStep();
 
-    expect(screen.getByText("We sent a mail to anna@example.com, please follow the instructions in it.")).toBeInTheDocument();
+    expect(screen.getByText("We sent a mail with further details and any payment information to anna@example.com. Please check your inbox.")).toBeInTheDocument();
     expect(screen.queryByText(/within \d+h/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
   });
