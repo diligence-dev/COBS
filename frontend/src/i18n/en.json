@@ -364,9 +364,9 @@
     "signupQuestionsDeleteConfirmTitle": "Delete questions?",
     "signupQuestionsDeleteConfirmText": "Removing these questions also deletes all answers to them. This cannot be undone.",
     "signupQuestionProblem": {
-      "noText": "The question needs a text in at least one language.",
+      "noText": "The question needs a text in both languages.",
       "noOptions": "A checkbox question needs at least one option.",
-      "emptyOption": "Every option needs a text in at least one language.",
+      "emptyOption": "Every option needs a text in both languages.",
       "duplicateOption": "Two options are the same."
     },
     "signupAnswers": "Signup answers",

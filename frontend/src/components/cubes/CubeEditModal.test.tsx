@@ -61,6 +61,7 @@ async function click(el: HTMLElement) {
 describe("CubeEditModal", () => {
   it("changes the owner via the picker", async () => {
     const { dialog, save, onSaved } = renderModal(true);
+    expect(within(dialog).getByRole("textbox", { name: de.common.name })).toBeRequired();
     expect(within(dialog).getByText("anna")).toBeInTheDocument();
 
     const input = within(dialog).getByRole("textbox", { name: de.adminCubes.owner });

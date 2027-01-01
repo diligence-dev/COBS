@@ -364,9 +364,9 @@
     "signupQuestionsDeleteConfirmTitle": "Fragen löschen?",
     "signupQuestionsDeleteConfirmText": "Mit den entfernten Fragen werden auch alle Antworten darauf gelöscht. Das lässt sich nicht rückgängig machen.",
     "signupQuestionProblem": {
-      "noText": "Die Frage braucht einen Text in mindestens einer Sprache.",
+      "noText": "Die Frage braucht einen Text in beiden Sprachen.",
       "noOptions": "Eine Auswahlfrage braucht mindestens eine Option.",
-      "emptyOption": "Jede Option braucht einen Text in mindestens einer Sprache.",
+      "emptyOption": "Jede Option braucht einen Text in beiden Sprachen.",
       "duplicateOption": "Zwei Optionen sind gleich."
     },
     "signupAnswers": "Anmeldeantworten",

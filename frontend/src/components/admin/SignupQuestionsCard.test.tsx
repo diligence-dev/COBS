@@ -85,11 +85,14 @@ describe("SignupQuestionsCard", () => {
     const user = userEvent.setup();
     renderWithProviders(<SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    const first = screen.getByLabelText(de.adminTournament.signupQuestionTextDe);
+    expect(screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })).toBeRequired();
+    expect(screen.getByLabelText(de.adminTournament.signupQuestionTextEn, { exact: false })).toBeRequired();
+    const first = screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false });
     await user.clear(first);
     await user.type(first, "Welchen Cube?");
     await user.click(screen.getByRole("button", { name: de.adminTournament.addSignupQuestion }));
-    await user.type(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[1], "Leihdeck?");
+    await user.type(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })[1], "Leihdeck?");
+    await user.type(screen.getAllByLabelText(de.adminTournament.signupQuestionTextEn, { exact: false })[1], "Loan deck?");
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/tournaments/t1/signup-questions", {
@@ -101,7 +104,7 @@ describe("SignupQuestionsCard", () => {
             help_de: "", help_en: "", required: true, options: [],
           },
           {
-            kind: "text", text_de: "Leihdeck?", text_en: "", help_de: "", help_en: "",
+            kind: "text", text_de: "Leihdeck?", text_en: "Loan deck?", help_de: "", help_en: "",
             required: true, options: [],
           },
         ],
@@ -137,7 +140,8 @@ describe("SignupQuestionsCard", () => {
 
     await user.click(screen.getByRole("button", { name: de.common.delete }));
     await user.click(screen.getByRole("button", { name: de.adminTournament.addSignupQuestion }));
-    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextDe), "Neu?");
+    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false }), "Neu?");
+    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextEn, { exact: false }), "New?");
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
     const dialog = await screen.findByRole("dialog", { name: de.adminTournament.signupQuestionsDeleteConfirmTitle });
@@ -146,7 +150,7 @@ describe("SignupQuestionsCard", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mockFetch).not.toHaveBeenCalled();
     // Still without the removed question, and with the new one as typed.
-    expect(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe).map((el) => (el as HTMLInputElement).value))
+    expect(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false }).map((el) => (el as HTMLInputElement).value))
       .toEqual(["Neu?"]);
   });
 
@@ -170,13 +174,13 @@ describe("SignupQuestionsCard", () => {
     mockFetch.mockRejectedValue(new ApiError(409, "Frage mit Antworten würde gelöscht"));
     renderWithProviders(<SignupQuestionsCard tournament={tournament} onRefetch={onRefetch} />);
 
-    const first = screen.getByLabelText(de.adminTournament.signupQuestionTextDe);
+    const first = screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false });
     await user.clear(first);
     await user.type(first, "Geändert?");
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
     await waitFor(() => expect(notifyError).toHaveBeenCalledWith(de.errors.server.signupQuestionAnswered));
-    expect(screen.getByLabelText(de.adminTournament.signupQuestionTextDe)).toHaveValue("Geändert?");
+    expect(screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })).toHaveValue("Geändert?");
     expect(onRefetch).not.toHaveBeenCalled();
   });
 
@@ -190,8 +194,8 @@ describe("SignupQuestionsCard", () => {
     ));
     await user.click(screen.getByRole("button", { name: de.adminTournament.addSignupQuestionOption }));
 
-    expect(screen.getByLabelText("Option 1 (DE)")).toHaveAttribute("maxlength", "200");
-    expect(screen.getByLabelText("Option 1 (EN)")).toHaveAttribute("maxlength", "200");
+    expect(screen.getByLabelText("Option 1 (DE)", { exact: false })).toHaveAttribute("maxlength", "200");
+    expect(screen.getByLabelText("Option 1 (EN)", { exact: false })).toHaveAttribute("maxlength", "200");
     expect(screen.getByLabelText(de.adminTournament.signupQuestionHelpDe)).toHaveAttribute("maxlength", "2000");
     expect(screen.getByLabelText(de.adminTournament.signupQuestionHelpEn)).toHaveAttribute("maxlength", "2000");
   });
@@ -209,15 +213,17 @@ describe("SignupQuestionsCard", () => {
     const addOption = () => screen.getByRole("button", { name: de.adminTournament.addSignupQuestionOption });
     await user.click(addOption());
     await user.click(addOption());
-    await user.type(screen.getByLabelText("Option 1 (DE)"), "Modern");
-    await user.type(screen.getByLabelText("Option 1 (EN)"), "Modern EDH");
-    await user.type(screen.getByLabelText("Option 2 (DE)"), "Pauper");
-    await user.type(screen.getByLabelText("Option 2 (EN)"), "Pauper EDH");
+    expect(screen.getByLabelText("Option 1 (DE)", { exact: false })).toBeRequired();
+    expect(screen.getByLabelText("Option 1 (EN)", { exact: false })).toBeRequired();
+    await user.type(screen.getByLabelText("Option 1 (DE)", { exact: false }), "Modern");
+    await user.type(screen.getByLabelText("Option 1 (EN)", { exact: false }), "Modern EDH");
+    await user.type(screen.getByLabelText("Option 2 (DE)", { exact: false }), "Pauper");
+    await user.type(screen.getByLabelText("Option 2 (EN)", { exact: false }), "Pauper EDH");
 
     // The first option goes; the second stays in the payload.
     await user.click(screen.getAllByRole("button", { name: de.adminTournament.deleteSignupQuestionOption })[0]);
-    expect(screen.queryByLabelText("Option 2 (DE)")).toBeNull();
-    expect(screen.getByLabelText("Option 1 (DE)")).toHaveValue("Pauper");
+    expect(screen.queryByLabelText("Option 2 (DE)", { exact: false })).toBeNull();
+    expect(screen.getByLabelText("Option 1 (DE)", { exact: false })).toHaveValue("Pauper");
 
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
@@ -255,7 +261,8 @@ describe("SignupQuestionsCard", () => {
     renderWithProviders(<SignupQuestionsCard tournament={empty} onRefetch={onRefetch} />);
 
     await user.click(screen.getByRole("button", { name: de.adminTournament.addSignupQuestion }));
-    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextDe), "Leihdeck?");
+    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false }), "Leihdeck?");
+    await user.type(screen.getByLabelText(de.adminTournament.signupQuestionTextEn, { exact: false }), "Loan deck?");
     mockFetch.mockImplementation(async (_path, init) => {
       const { questions } = JSON.parse(init!.body as string);
       return questions.map((q: object, i: number) => ({ id: i === 0 ? "q-new" : `q-${i}`, ...q })) as never;
@@ -278,7 +285,7 @@ describe("SignupQuestionsCard", () => {
     await user.click(screen.getByRole("button", { name: de.adminTournament.addSignupQuestion }));
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
-    expect(await screen.findByText(de.adminTournament.signupQuestionProblem.noText)).toBeInTheDocument();
+    expect(await screen.findByText("Die Frage braucht einen Text in beiden Sprachen.")).toBeInTheDocument();
     expect(mockFetch).not.toHaveBeenCalled();
     expect(onRefetch).not.toHaveBeenCalled();
   });
@@ -293,14 +300,14 @@ describe("SignupQuestionsCard", () => {
     const user = userEvent.setup();
     renderWithProviders(<SignupQuestionsCard tournament={lockedTournament} onRefetch={onRefetch} />);
 
-    expect(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe).map((el) => (el as HTMLInputElement).value))
+    expect(screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false }).map((el) => (el as HTMLInputElement).value))
       .toEqual(["Mailadresse", "Beitrag", "Womit spielst du?"]);
     expect(screen.getAllByText(de.adminTournament.signupQuestionLocked)).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: de.common.delete })).toHaveLength(1);
     expect(screen.getAllByRole("switch", { name: de.adminTournament.signupQuestionRequired })).toHaveLength(1);
     expect(screen.getAllByRole("textbox", { name: de.adminTournament.signupQuestionKind })).toHaveLength(1);
 
-    const emailText = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[0];
+    const emailText = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })[0];
     await user.clear(emailText);
     await user.type(emailText, "E-Mail-Adresse");
     await user.click(screen.getByRole("button", { name: de.common.save }));
@@ -335,9 +342,9 @@ describe("SignupQuestionsCard", () => {
     expect(prefill).toHaveAttribute("maxlength", "200");
     const amountCard = prefill.closest(".mantine-Card-root") as HTMLElement;
     expect(within(amountCard).getByText("Beitrag")).toBeInTheDocument();
-    const emailCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[0]
+    const emailCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })[0]
       .closest(".mantine-Card-root") as HTMLElement;
-    const regularCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe)[2]
+    const regularCard = screen.getAllByLabelText(de.adminTournament.signupQuestionTextDe, { exact: false })[2]
       .closest(".mantine-Card-root") as HTMLElement;
     expect(within(emailCard).queryByLabelText(de.adminTournament.signupQuestionPrefill)).not.toBeInTheDocument();
     expect(within(regularCard).queryByLabelText(de.adminTournament.signupQuestionPrefill)).not.toBeInTheDocument();

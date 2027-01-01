@@ -102,6 +102,7 @@ describe("SignupFlowCard", () => {
     expect(expiry).toHaveValue("48");
     expect(capacity).toHaveValue("");
     expect(deadline).toHaveValue("");
+    expect(label(de.adminTournament.paymentDeadlineHours)).toBeRequired();
     expect(lastChance).toHaveValue("6");
     expect(subject).toHaveValue("{event} - Anmeldung vollständig");
     expect(body).toHaveValue("Hallo {name},\nZahlung an:\n\n{payment_details}");

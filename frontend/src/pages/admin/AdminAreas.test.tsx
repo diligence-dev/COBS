@@ -155,7 +155,9 @@ describe("AdminAreas", () => {
     const save = within(dialog).getByRole("button", { name: de.common.save });
     // Nothing typed yet.
     expect(save).toBeDisabled();
-    fireEvent.change(within(dialog).getByRole("textbox", { name: de.common.name }), { target: { value: " Hannover " } });
+    const input = within(dialog).getByRole("textbox", { name: de.common.name });
+    expect(input).toBeRequired();
+    fireEvent.change(input, { target: { value: " Hannover " } });
     fireEvent.click(save);
 
     expect(await screen.findByRole("button", { name: /^Hannover/ })).toBeInTheDocument();
@@ -173,6 +175,7 @@ describe("AdminAreas", () => {
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByRole("textbox", { name: de.common.name });
     expect(input).toHaveValue("Köln");
+    expect(input).toBeRequired();
     fireEvent.change(input, { target: { value: "Cologne" } });
     fireEvent.click(within(dialog).getByRole("button", { name: de.common.save }));
 

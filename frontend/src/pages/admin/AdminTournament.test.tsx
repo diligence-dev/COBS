@@ -1628,6 +1628,27 @@ describe("AdminTournament casual", () => {
     expect(await screen.findByPlaceholderText(de.admin.addCube)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: de.adminTournament.votes })).toBeInTheDocument();
   });
+
+  it("marks the new cube name as required", async () => {
+    tournament = { ...withCube, is_casual: false } as TournamentDetail;
+    const base = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (path: string, init?: RequestInit) => (
+      path.startsWith("/cubes/cubecobra/")
+        ? { name: "Vintage", image_url: null, artist: null, max_players: null }
+        : base(path, init)
+    ) as never);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("tab", { name: de.common.cubes }));
+    await user.click(await screen.findByRole("button", { name: de.adminTournament.newCube }));
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.createNewCube });
+    await user.type(
+      within(dialog).getByLabelText(de.adminTournament.cubeCobraId, { exact: false }),
+      "abc",
+    );
+    await user.click(within(dialog).getByRole("button", { name: de.common.load }));
+    expect(await within(dialog).findByLabelText(de.common.name, { exact: false })).toBeRequired();
+  });
 });
 
 describe("AdminTournament access", () => {

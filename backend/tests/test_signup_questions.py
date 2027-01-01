@@ -188,7 +188,7 @@ async def test_questions_expose_all_fields(client: AsyncClient):
                 kind="checkboxes",
                 options=[{"de": "Ja", "en": "Yes"}, {"de": "Nein", "en": "No"}],
             ),
-            q("Nur Deutsch", ""),
+            q("Nur Deutsch", "German only"),
         ],
     )
 
@@ -207,7 +207,7 @@ async def test_questions_expose_all_fields(client: AsyncClient):
             kind="checkboxes",
             options=[{"de": "Ja", "en": "Yes"}, {"de": "Nein", "en": "No"}],
         ),
-        q("Nur Deutsch", ""),
+        q("Nur Deutsch", "German only"),
     ]
     assert [_fields(question) for question in questions] == expected
 
@@ -678,15 +678,18 @@ async def _put_questions(client: AsyncClient, ah: dict, tid: str, questions: lis
 @pytest.mark.parametrize(
     "question, message",
     [
-        (q(text_de="", text_en=""), "Frage braucht einen Text"),
+        (q(text_de="", text_en=""), "Frage braucht einen Text in beiden Sprachen"),
+        (q(text_de="", text_en="Question"), "Frage braucht einen Text in beiden Sprachen"),
+        (q(text_de="Frage", text_en=""), "Frage braucht einen Text in beiden Sprachen"),
         (q(kind="checkboxes", options=[]), "Auswahlfrage braucht mindestens eine Option"),
-        (q(kind="checkboxes", options=[{"de": " ", "en": ""}]), "Option braucht einen Text"),
+        (q(kind="checkboxes", options=[{"de": " ", "en": ""}]), "Option braucht einen Text in beiden Sprachen"),
+        (q(kind="checkboxes", options=[{"de": "Ja", "en": ""}]), "Option braucht einen Text in beiden Sprachen"),
         (
-            q(kind="checkboxes", options=[{"de": "Ja", "en": ""}, {"de": "", "en": "Ja"}]),
+            q(kind="checkboxes", options=[{"de": "Ja", "en": "Yes"}, {"de": "Yes", "en": "Yes"}]),
             "Optionen müssen sich unterscheiden",
         ),
         (q(help_de="x" * 2001), None),
-        (q(kind="checkboxes", options=[{"de": "x" * 201, "en": ""}]), None),
+        (q(kind="checkboxes", options=[{"de": "x" * 201, "en": "Yes"}]), None),
     ],
 )
 async def test_unanswerable_questions_are_rejected(
@@ -737,19 +740,19 @@ async def test_text_question_drops_its_options(client: AsyncClient):
     assert detail.json()["signup_questions"][0]["options"] == []
 
 
-async def test_one_language_is_enough(client: AsyncClient):
+async def test_both_languages_are_required(client: AsyncClient):
     ah = await admin_headers(client)
     tournament = await _tournament(client, ah)
 
-    [question] = await _set_questions(
-        client,
-        ah,
-        tournament["id"],
-        [q("Nur deutsch", "", kind="checkboxes", options=[{"de": "Ja", "en": ""}])],
-    )
-
-    assert (question["text_de"], question["text_en"]) == ("Nur deutsch", "")
-    assert question["options"] == [{"de": "Ja", "en": ""}]
+    for question in (
+        q("Nur deutsch", ""),
+        q("", "English only"),
+        q(kind="checkboxes", options=[{"de": "Ja", "en": ""}]),
+        q(kind="checkboxes", options=[{"de": "Ja", "en": "Yes"}, {"de": "Nein", "en": ""}]),
+    ):
+        resp = await _put_questions(client, ah, tournament["id"], [question])
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["detail"]
 
 
 async def test_text_question_with_empty_options_is_saved(client: AsyncClient):
@@ -836,7 +839,12 @@ async def test_unknown_option_does_not_create_a_player(client: AsyncClient, inde
         client,
         ah,
         tournament["id"],
-        [q(kind="checkboxes", options=[{"de": "Ja", "en": ""}, {"de": "Nein", "en": ""}])],
+        [
+            q(
+                kind="checkboxes",
+                options=[{"de": "Ja", "en": "Yes"}, {"de": "Nein", "en": "No"}],
+            )
+        ],
     )
 
     resp = await _post_join(
@@ -866,9 +874,9 @@ async def test_checkbox_join_stores_labels(client: AsyncClient):
         [
             q(
                 "Leihdeck?",
-                "",
+                "Loan deck?",
                 kind="checkboxes",
-                options=[{"de": "Ja", "en": ""}, {"de": "Nein", "en": ""}],
+                options=[{"de": "Ja", "en": "Yes"}, {"de": "Nein", "en": "No"}],
             )
         ],
     )
@@ -881,7 +889,7 @@ async def test_checkbox_join_stores_labels(client: AsyncClient):
     )
 
     [entry] = await _signup_answers(client, ah, tournament["id"])
-    assert [a["text"] for a in entry["answers"]] == ["x", "Nein"]
+    assert [a["text"] for a in entry["answers"]] == ["x", "No"]
 
 
 async def _enabled_with_email_question(

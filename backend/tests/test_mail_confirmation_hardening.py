@@ -133,9 +133,9 @@ async def test_checkbox_answers_survive_staging_and_changed_questions(client, mo
     tid, token = await make_mail_tournament(client, ah)
     mail = fake_mail(monkeypatch)
     saved = await client.put(f"/tournaments/{tid}/signup-questions", headers=ah, json={"questions": [
-        {"kind": "checkboxes", "text_de": "Essen", "text_en": "", "required": True,
-         "options": [{"de": "Vegan", "en": ""}, {"de": "Alles", "en": "Anything"}]},
-        {"kind": "text", "text_de": "Buffet", "text_en": "", "required": False},
+        {"kind": "checkboxes", "text_de": "Essen", "text_en": "Food", "required": True,
+         "options": [{"de": "Vegan", "en": "Vegan"}, {"de": "Alles", "en": "Anything"}]},
+        {"kind": "text", "text_de": "Buffet", "text_en": "Buffet", "required": False},
     ]})
     assert saved.status_code == 200, saved.text
     saved_questions = saved.json()
@@ -154,9 +154,9 @@ async def test_checkbox_answers_survive_staging_and_changed_questions(client, mo
     changed = await client.put(f"/tournaments/{tid}/signup-questions", headers=ah, json={
         "delete_answered": True,
         "questions": [
-            {"id": food, "kind": "checkboxes", "text_de": "Essen", "text_en": "", "required": True,
-             "options": [{"de": "Vegan", "en": ""}, {"de": "Alles", "en": "Anything"}]},
-            {"kind": "text", "text_de": "Neu und Pflicht", "text_en": "", "required": True},
+            {"id": food, "kind": "checkboxes", "text_de": "Essen", "text_en": "Food", "required": True,
+             "options": [{"de": "Vegan", "en": "Vegan"}, {"de": "Alles", "en": "Anything"}]},
+            {"kind": "text", "text_de": "Neu und Pflicht", "text_en": "New and required", "required": True},
         ]})
     assert changed.status_code == 200, changed.text
 
@@ -176,8 +176,8 @@ async def test_required_checkbox_is_checked_when_staging(client, monkeypatch):
     tid, token = await make_mail_tournament(client, ah)
     mail = fake_mail(monkeypatch)
     saved = await client.put(f"/tournaments/{tid}/signup-questions", headers=ah, json={"questions": [
-        {"kind": "checkboxes", "text_de": "Essen", "text_en": "", "required": True,
-         "options": [{"de": "Vegan", "en": ""}]},
+        {"kind": "checkboxes", "text_de": "Essen", "text_en": "Food", "required": True,
+         "options": [{"de": "Vegan", "en": "Vegan"}]},
     ]})
     food = saved.json()[0]["id"]
 

@@ -163,6 +163,7 @@ export function SignupQuestionsCard({
                     minRows={1}
                     value={question.text_de}
                     onChange={(e) => update(index, { text_de: e.currentTarget.value.replace(/\s*\n\s*/g, " ") })}
+                    required
                   />
                   <Textarea
                     label={t("adminTournament.signupQuestionTextEn")}
@@ -171,6 +172,7 @@ export function SignupQuestionsCard({
                     minRows={1}
                     value={question.text_en}
                     onChange={(e) => update(index, { text_en: e.currentTarget.value.replace(/\s*\n\s*/g, " ") })}
+                    required
                   />
                   <Textarea
                     label={t("adminTournament.signupQuestionHelpDe")}
@@ -210,6 +212,7 @@ export function SignupQuestionsCard({
                           maxLength={200}
                           value={option.de}
                           onChange={(e) => updateOption(index, optionIndex, { de: e.currentTarget.value })}
+                          required
                         />
                         <TextInput
                           style={{ flex: 1 }}
@@ -217,6 +220,7 @@ export function SignupQuestionsCard({
                           maxLength={200}
                           value={option.en}
                           onChange={(e) => updateOption(index, optionIndex, { en: e.currentTarget.value })}
+                          required
                         />
                         <ActionIcon color="red" variant="subtle"
                           aria-label={t("adminTournament.deleteSignupQuestionOption")}

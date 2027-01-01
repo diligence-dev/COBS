@@ -424,6 +424,7 @@ export function AdminAreas() {
             onChange={(e) => setName(e.target.value)}
             maxLength={MAX_AREA_NAME}
             data-autofocus
+            required
           />
           <Button onClick={saveName} loading={saving} disabled={!name.trim()}>
             {t("common.save")}

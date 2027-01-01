@@ -81,7 +81,7 @@ async function openEdit() {
   return {
     user,
     dialog,
-    name: within(dialog).getByLabelText(de.common.name),
+    name: within(dialog).getByLabelText(de.common.name, { exact: false }),
     save: within(dialog).getByRole("button", { name: de.common.save }),
   };
 }
@@ -115,6 +115,25 @@ describe("AdminCubes", () => {
     const [path, init] = mockFetch.mock.calls[0];
     expect(path).toBe("/cubes/c1");
     expect(JSON.parse(String(init?.body)).name).toBe("Vintage");
+  });
+
+  it("marks the new cube name as required", async () => {
+    const user = userEvent.setup();
+    mockFetch.mockImplementation(async (path: string) => {
+      if (path === "/cubes/cubecobra/abc") {
+        return { name: "Vintage", image_url: null, artist: null, max_players: null } as never;
+      }
+      return {} as never;
+    });
+    renderWithProviders(<AdminCubes />);
+    await user.click(screen.getByRole("button", { name: de.adminCubes.newCube }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText(de.adminTournament.cubeCobraId, { exact: false }),
+      "abc",
+    );
+    await user.click(within(dialog).getByRole("button", { name: de.common.load }));
+    expect(await within(dialog).findByLabelText(de.common.name, { exact: false })).toBeRequired();
   });
 
   it("disables save for a name made of spaces", async () => {

@@ -365,7 +365,7 @@ export function AdminCubes() {
                   )}
                 </div>
               )}
-              <TextInput label={t("common.name")} value={cubeName} onChange={(e) => setCubeName(e.target.value)} maxLength={MAX_CUBE_NAME} />
+              <TextInput label={t("common.name")} value={cubeName} onChange={(e) => setCubeName(e.target.value)} maxLength={MAX_CUBE_NAME} required />
               <NumberInput label={t("adminCubes.maxPlayers")} value={maxPlayers} onChange={(v) => setMaxPlayers(v ? Number(v) : undefined)} min={1} />
               <NotesEditor
                 value={notes}

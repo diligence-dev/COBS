@@ -14,7 +14,8 @@ from cobs.models.tournament import TournamentStatus
 from cobs.schemas.common import PersonName, TournamentName, blank_to_none
 
 MaxRounds = Annotated[int, Field(ge=1, le=10)]
-# Either language may be empty; the frontend falls back to the other one.
+# Both languages are required; the frontend fallback only serves rows saved
+# before this change.
 SignupQuestionText = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=200)
 ]
@@ -237,15 +238,15 @@ class SignupQuestionInput(BaseModel):
     @model_validator(mode="after")
     def answerable(self) -> "SignupQuestionInput":
         # A question nobody can answer would block every signup.
-        if not self.text_de and not self.text_en:
-            raise ValueError("Frage braucht einen Text")
+        if not self.text_de or not self.text_en:
+            raise ValueError("Frage braucht einen Text in beiden Sprachen")
         if self.kind != "checkboxes":
             self.options = []
             return self
         if not self.options:
             raise ValueError("Auswahlfrage braucht mindestens eine Option")
-        if any(not option.label for option in self.options):
-            raise ValueError("Option braucht einen Text")
+        if any(not option.de or not option.en for option in self.options):
+            raise ValueError("Option braucht einen Text in beiden Sprachen")
         labels = [option.label for option in self.options]
         if len(labels) != len(set(labels)):
             raise ValueError("Optionen müssen sich unterscheiden")

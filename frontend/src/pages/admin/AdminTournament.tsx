@@ -623,7 +623,7 @@ function CubesTab({ tournament, onRefetch }: { tournament: TournamentDetail; onR
                   )}
                 </div>
               )}
-              <TextInput label={t("common.name")} value={newCubeName} onChange={(e) => setNewCubeName(e.currentTarget.value)} />
+              <TextInput label={t("common.name")} value={newCubeName} onChange={(e) => setNewCubeName(e.currentTarget.value)} required />
               <NumberInput label={t("adminTournament.maxPlayers")} value={newMaxPlayers} onChange={setNewMaxPlayers} min={2} />
               <Button loading={saving} disabled={!newCubeName.trim()} onClick={createAndAdd}>
                 {t("adminTournament.createAndAdd")}

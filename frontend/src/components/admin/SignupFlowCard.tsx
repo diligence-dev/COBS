@@ -157,6 +157,7 @@ export function SignupFlowCard({
               onChange={setDeadlineHours}
               min={1}
               allowDecimal={false}
+              required
             />
             <TextInput
               label={t("adminTournament.completionSubject")}
