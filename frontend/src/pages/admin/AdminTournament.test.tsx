@@ -1631,7 +1631,8 @@ describe("AdminTournament casual", () => {
 
   it("marks the new cube name as required", async () => {
     tournament = { ...withCube, is_casual: false } as TournamentDetail;
-    const base = mockFetch.getMockImplementation()!;
+    const base = mockFetch.getMockImplementation();
+    if (!base) throw new Error("expected mock implementation");
     mockFetch.mockImplementation(async (path: string, init?: RequestInit) => (
       path.startsWith("/cubes/cubecobra/")
         ? { name: "Vintage", image_url: null, artist: null, max_players: null }
