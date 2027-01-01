@@ -31,9 +31,21 @@ def upgrade() -> None:
         "tournament_players",
         sa.Column("payment_reminder_deadline", sa.DateTime(timezone=True), nullable=True),
     )
+    op.add_column(
+        "tournaments",
+        sa.Column(
+            "last_chance_hours", sa.Integer(), nullable=False, server_default="6"
+        ),
+    )
+    op.add_column(
+        "pending_signups",
+        sa.Column("last_chance_sent_at", sa.DateTime(timezone=True), nullable=True),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("pending_signups", "last_chance_sent_at")
+    op.drop_column("tournaments", "last_chance_hours")
     op.drop_column("tournament_players", "payment_reminder_deadline")
     op.execute(
         "UPDATE tournaments SET payment_deadline_hours = payment_deadline_hours / 24 "

@@ -380,6 +380,7 @@
     "pendingDeleteTitle": "Discard signup?",
     "pendingDeleteText": "The person loses the seat and the name; no mail is sent.",
     "mailExpiryHours": "Confirmation link valid (hours)",
+    "lastChanceHours": "Last-chance mail before expiry (hours)",
     "mailAddress": "Mail address",
     "mailHost": "Host",
     "mailPort": "Port",

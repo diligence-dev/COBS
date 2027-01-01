@@ -41,6 +41,9 @@ class Tournament(TimestampMixin, Base):
     confirm_expiry_hours: Mapped[int] = mapped_column(
         Integer, default=48, server_default="48"
     )
+    last_chance_hours: Mapped[int] = mapped_column(
+        Integer, default=6, server_default="6"
+    )
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_deadline_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_subject: Mapped[str | None] = mapped_column(Text, nullable=True)

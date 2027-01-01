@@ -1043,6 +1043,7 @@ def _signup_settings_response(tournament: Tournament) -> SignupSettings:
         confirm_expiry_hours=tournament.confirm_expiry_hours,
         capacity=tournament.capacity,
         payment_deadline_hours=tournament.payment_deadline_hours,
+        last_chance_hours=tournament.last_chance_hours,
         subject=(
             tournament.completion_subject
             if tournament.completion_subject is not None
@@ -1149,6 +1150,16 @@ async def update_signup_settings(
         if body.confirm_expiry_hours is not None
         else tournament.confirm_expiry_hours
     )
+    last_chance = (
+        body.last_chance_hours
+        if body.last_chance_hours is not None
+        else tournament.last_chance_hours
+    )
+    if not 1 <= last_chance < expiry:
+        raise HTTPException(
+            status_code=422,
+            detail="signup_flow_enabled: Letzte-Chance-Mail muss kürzer sein als die Link-Gültigkeit",
+        )
     deadline = (
         body.payment_deadline_hours
         if "payment_deadline_hours" in body.model_fields_set
@@ -1195,6 +1206,7 @@ async def update_signup_settings(
     tournament.mail_username = mail_username
     tournament.mail_password_enc = mail_password_enc
     tournament.confirm_expiry_hours = expiry
+    tournament.last_chance_hours = last_chance
     tournament.capacity = capacity
     tournament.payment_deadline_hours = deadline
     tournament.completion_subject = subject

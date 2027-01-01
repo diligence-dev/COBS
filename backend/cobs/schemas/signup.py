@@ -16,6 +16,7 @@ class SignupSettings(BaseModel):
     confirm_expiry_hours: int
     capacity: int | None
     payment_deadline_hours: int | None
+    last_chance_hours: int
     subject: str
     body: str
 
@@ -29,6 +30,7 @@ class SignupSettingsUpdate(BaseModel):
     confirm_expiry_hours: Annotated[int, Field(ge=1, le=720)] | None = None
     capacity: Annotated[int, Field(ge=1)] | None = None
     payment_deadline_hours: Annotated[int, Field(ge=1)] | None = None
+    last_chance_hours: Annotated[int, Field(ge=1)] | None = None
     subject: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
     ) = None

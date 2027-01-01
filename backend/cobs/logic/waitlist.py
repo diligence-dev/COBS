@@ -87,6 +87,7 @@ async def run_sweep(db: AsyncSession) -> None:
         )
     ).scalars().all()
     await pending.delete_expired(db)
+    await pending.send_last_chance(db)
     await db.commit()
     for tournament_id in tournament_ids:
         try:

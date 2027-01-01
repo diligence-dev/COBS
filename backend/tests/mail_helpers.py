@@ -67,6 +67,7 @@ async def make_mail_tournament(
                 "confirm_expiry_hours": hours,
                 "capacity": capacity,
                 "payment_deadline_hours": 168,
+                "last_chance_hours": max(1, min(6, hours - 1)),
                 "subject": DEFAULT_COMPLETION_SUBJECT,
                 "body": DEFAULT_COMPLETION_BODY.replace(
                     PAYMENT_DETAILS_MARKER, "Bank: Test"
@@ -85,6 +86,7 @@ async def make_mail_tournament(
             tournament.mail_password_enc = encrypt_secret("app-pw")
             tournament.confirm_expiry_hours = hours
             tournament.capacity = capacity
+            tournament.last_chance_hours = max(1, min(6, hours - 1))
             await session.commit()
 
     link_resp = await client.get(f"/tournaments/{tournament_id}/join-link", headers=ah)

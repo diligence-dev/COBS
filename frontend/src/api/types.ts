@@ -199,6 +199,7 @@ export interface SignupSettings {
   confirm_expiry_hours: number;
   capacity: number | null;
   payment_deadline_hours: number | null;
+  last_chance_hours: number;
   subject: string;
   body: string;
 }
@@ -213,6 +214,7 @@ export interface SignupSettingsUpdate {
   confirm_expiry_hours?: number | null;
   capacity?: number | null;
   payment_deadline_hours?: number | null;
+  last_chance_hours?: number | null;
   subject?: string | null;
   body?: string | null;
 }

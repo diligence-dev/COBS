@@ -314,6 +314,7 @@ async def test_enable_requires_mail_deadline_and_template(
         "confirm_expiry_hours": 48,
         "capacity": None,
         "payment_deadline_hours": None,
+        "last_chance_hours": 6,
         "subject": DEFAULT_COMPLETION_SUBJECT,
         "body": DEFAULT_COMPLETION_BODY,
     }
@@ -382,6 +383,7 @@ async def test_enable_stores_settings_and_locked_questions(
         "confirm_expiry_hours": 24,
         "capacity": 16,
         "payment_deadline_hours": 168,
+        "last_chance_hours": 6,
         "subject": DEFAULT_COMPLETION_SUBJECT,
         "body": VALID_BODY,
     }
@@ -1117,3 +1119,26 @@ async def test_signup_settings_expiry_bounds(client):
     assert ok.json()["confirm_expiry_hours"] == 12
     get = await client.get(url, headers=ah)
     assert get.json()["confirm_expiry_hours"] == 12
+
+
+async def test_signup_settings_last_chance_bounds(client):
+    ah = await admin_headers(client)
+    tid = (await _tournament(client, ah, "Last Chance"))["id"]
+    url = f"/tournaments/{tid}/signup-settings"
+
+    bad = await client.put(url, json=_settings_body(last_chance_hours=0), headers=ah)
+    assert bad.status_code == 422, bad.text
+
+    clash = await client.put(url, json=_settings_body(last_chance_hours=48), headers=ah)
+    assert clash.status_code == 422, clash.text
+    assert clash.json()["detail"] == (
+        "signup_flow_enabled: Letzte-Chance-Mail muss kürzer sein als die Link-Gültigkeit"
+    )
+
+    ok = await client.put(url, json=_settings_body(last_chance_hours=6), headers=ah)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["last_chance_hours"] == 6
+
+    # Shortening the link validity below the stored reminder is refused too.
+    clash = await client.put(url, json=_settings_body(confirm_expiry_hours=4), headers=ah)
+    assert clash.status_code == 422, clash.text

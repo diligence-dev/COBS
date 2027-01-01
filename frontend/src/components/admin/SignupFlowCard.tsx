@@ -25,6 +25,7 @@ export function SignupFlowCard({
   const [port, setPort] = useState<number | string>(465);
   const [password, setPassword] = useState("");
   const [expiryHours, setExpiryHours] = useState<number | string>(tournament.confirm_expiry_hours);
+  const [lastChanceHours, setLastChanceHours] = useState<number | string>("");
   const [capacity, setCapacity] = useState<number | string>("");
   const [deadlineHours, setDeadlineHours] = useState<number | string>("");
   const [subject, setSubject] = useState("");
@@ -38,6 +39,7 @@ export function SignupFlowCard({
     setPort(settings.mail_port ?? 465);
     setPassword("");
     setExpiryHours(settings.confirm_expiry_hours);
+    setLastChanceHours(settings.last_chance_hours);
     setCapacity(settings.capacity ?? "");
     setDeadlineHours(settings.payment_deadline_hours ?? "");
     setSubject(settings.subject);
@@ -62,6 +64,7 @@ export function SignupFlowCard({
             mail_port: emptyPort ? null : validPort ? numericPort : Number(port),
             ...(password ? { password } : {}),
             confirm_expiry_hours: typeof expiryHours === "number" ? expiryHours : null,
+            last_chance_hours: typeof lastChanceHours === "number" ? lastChanceHours : null,
             capacity: typeof capacity === "number" ? capacity : null,
             payment_deadline_hours: typeof deadlineHours === "number" ? deadlineHours : null,
             subject,
@@ -132,6 +135,13 @@ export function SignupFlowCard({
               onChange={setExpiryHours}
               min={1}
               max={720}
+            />
+            <NumberInput
+              label={t("adminTournament.lastChanceHours")}
+              value={lastChanceHours}
+              onChange={setLastChanceHours}
+              min={1}
+              allowDecimal={false}
             />
             <NumberInput
               label={t("adminTournament.capacity")}

@@ -103,6 +103,7 @@ const makeSignupSettings = (overrides: Partial<SignupSettings> = {}): SignupSett
   confirm_expiry_hours: 48,
   capacity: null,
   payment_deadline_hours: null,
+  last_chance_hours: 6,
   subject: "{event} - Anmeldung vollständig",
   body: "Hallo {name},\nBank: Test",
   ...overrides,
@@ -1259,6 +1260,7 @@ describe("AdminTournament waiting list", () => {
       confirm_expiry_hours: 48,
       capacity: 5,
       payment_deadline_hours: 168,
+      last_chance_hours: 6,
       subject: "Betreff",
       body: "Bank: Test",
     });

@@ -380,6 +380,7 @@
     "pendingDeleteTitle": "Anmeldung verwerfen?",
     "pendingDeleteText": "Die Person verliert ihren Platz und den Namen; es wird keine Mail verschickt.",
     "mailExpiryHours": "Bestätigungslink gültig (Stunden)",
+    "lastChanceHours": "Letzte-Chance-Mail vor Ablauf (Stunden)",
     "mailAddress": "Mail-Adresse",
     "mailHost": "Host",
     "mailPort": "Port",

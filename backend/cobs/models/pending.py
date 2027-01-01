@@ -52,6 +52,9 @@ class PendingSignup(TimestampMixin, Base):
         String(16), default=CONFIRMING, server_default=CONFIRMING
     )
     expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    last_chance_sent_at: Mapped[datetime | None] = mapped_column(
+        UtcDateTime, nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint(

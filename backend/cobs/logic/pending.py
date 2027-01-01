@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -33,6 +34,8 @@ CONFIRMATION_FAILED = (
     "Deine Anmeldung wurde nicht gespeichert."
 )
 
+logger = logging.getLogger(__name__)
+
 
 async def delete_expired(db: AsyncSession) -> int:
     """Remove expired confirming signups."""
@@ -44,6 +47,42 @@ async def delete_expired(db: AsyncSession) -> int:
         )
     )
     return result.rowcount
+
+
+async def send_last_chance(db: AsyncSession) -> None:
+    """Mail unconfirmed signups once when their link nears expiry."""
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        select(PendingSignup, Tournament)
+        .join(Tournament, Tournament.id == PendingSignup.tournament_id)
+        .where(
+            PendingSignup.state == CONFIRMING,
+            PendingSignup.expires_at > now,
+            PendingSignup.last_chance_sent_at.is_(None),
+        )
+    )
+    for row, tournament in result.all():
+        if not tournament.signup_flow_enabled:
+            continue
+        if not await registration_open(db, tournament):
+            continue
+        if row.expires_at - timedelta(hours=tournament.last_chance_hours) > now:
+            continue
+        try:
+            await mail.send_confirmation(
+                tournament,
+                to=row.email,
+                username=row.username,
+                token=signup_token(row.id, row.email),
+                expires_at=row.expires_at,
+            )
+        except RuntimeError:
+            logger.warning(
+                "Last-chance mail failed for signup %s (%s)", row.id, row.email
+            )
+            continue
+        row.last_chance_sent_at = now
+    await db.flush()
 
 
 async def load_pending_by_token(db: AsyncSession, token: str) -> PendingSignup:

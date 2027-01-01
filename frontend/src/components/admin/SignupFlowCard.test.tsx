@@ -35,6 +35,7 @@ const makeSettings = (overrides: Partial<SignupSettings> = {}): SignupSettings =
   confirm_expiry_hours: 48,
   capacity: null,
   payment_deadline_hours: null,
+  last_chance_hours: 6,
   subject: "{event} - Anmeldung vollständig",
   body: "Hallo {name},\nZahlung an:\n\n{payment_details}",
   ...overrides,
@@ -90,6 +91,7 @@ describe("SignupFlowCard", () => {
     const expiry = label(de.adminTournament.mailExpiryHours);
     const capacity = label(de.adminTournament.capacity);
     const deadline = label(de.adminTournament.paymentDeadlineHours);
+    const lastChance = label(de.adminTournament.lastChanceHours);
     const subject = label(de.adminTournament.completionSubject);
     const body = label(de.adminTournament.completionBody);
     expect(address).toHaveValue("");
@@ -100,6 +102,7 @@ describe("SignupFlowCard", () => {
     expect(expiry).toHaveValue("48");
     expect(capacity).toHaveValue("");
     expect(deadline).toHaveValue("");
+    expect(lastChance).toHaveValue("6");
     expect(subject).toHaveValue("{event} - Anmeldung vollständig");
     expect(body).toHaveValue("Hallo {name},\nZahlung an:\n\n{payment_details}");
     expect(screen.getByText(de.adminTournament.completionHint)).toBeInTheDocument();
@@ -122,6 +125,7 @@ describe("SignupFlowCard", () => {
         confirm_expiry_hours: 48,
         capacity: null,
         payment_deadline_hours: 168,
+        last_chance_hours: 6,
         subject: "{event} - Anmeldung vollständig",
         body: "Hallo {name},\nBank: Test",
       }],
@@ -231,6 +235,7 @@ describe("SignupFlowCard", () => {
         confirm_expiry_hours: 48,
         capacity: null,
         payment_deadline_hours: 168,
+        last_chance_hours: 6,
         subject: "Betreff",
         body: "Bank: Test",
       }],
