@@ -16,7 +16,7 @@ export TMPDIR="$root/.tmp"
 if ! (exec 3<>"/dev/tcp/127.0.0.1/5432") 2>/dev/null; then
   echo "starting the database container..."
   curl -fsS -X POST --unix-socket /var/run/docker.sock -H 'Content-Length: 0' \
-    http://localhost/containers/cobs-v2-db/start >/dev/null
+    http://127.0.0.1/containers/cobs-v2-db/start >/dev/null
 fi
 
 cd "$root/backend"
@@ -43,13 +43,13 @@ for _ in $(seq 1 30); do
 done
 
 .venv/bin/alembic upgrade head
-COBS_DEV_FRONTEND_URL="http://localhost:$web_port" \
-COBS_PUBLIC_BASE_URL="http://localhost:$web_port" \
+COBS_DEV_FRONTEND_URL="http://127.0.0.1:$web_port" \
+COBS_PUBLIC_BASE_URL="http://127.0.0.1:$web_port" \
   .venv/bin/uvicorn cobs.app:app --host "$host" --port "$api_port" &
 api_pid=$!
 
 cd "$root/frontend"
-API_URL="http://localhost:$api_port" NODE_OPTIONS=--no-experimental-webstorage \
+API_URL="http://127.0.0.1:$api_port" NODE_OPTIONS=--no-experimental-webstorage \
   ./node_modules/.bin/vite --host "$host" --port "$web_port" --strictPort &
 web_pid=$!
 
@@ -58,8 +58,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "app:      http://localhost:$web_port"
-echo "backend:  http://localhost:$api_port (redirects to the app)"
+echo "app:      http://127.0.0.1:$web_port"
+echo "backend:  http://127.0.0.1:$api_port (redirects to the app)"
 echo "press Ctrl-C to stop both"
 
 wait "$web_pid"
