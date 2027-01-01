@@ -38,9 +38,26 @@ standings, and PDF/CSV/ZIP exports. German/English UI and bilingual mails.
   are free and sends bilingual waiting-list/confirmation mails; admin
   `GET /tournaments/{id}/waitlist` lists FIFO positions; pending list returns
   `CONFIRMING` rows only; waiting-list entries never expire.
-- Payment tracking follows the signup flow flag (`payment_deadline_days`,
+- Payment tracking follows the signup flow flag (`payment_deadline_hours`,
   `confirmed_at`, `paid`, manager payment status and paid toggle; overdue uses
-  the flag); admin paid/overdue columns show only while on.
+  the flag); admin paid/overdue columns show only while on. The players table
+  shows the backend-computed overdue/overoverdue state with the latest deadline
+  and lets the admin send the payment reminder (the completion mail with a
+  fresh deadline via `POST /tournaments/{id}/payment-reminder`); failed sends
+  are listed by address.
+- Last-chance confirmation mail (`Tournament.last_chance_hours`, default 6,
+  always shorter than the link validity): the 60 s sweep re-sends the unchanged
+  confirmation mail (same token and expiry) at most once per `CONFIRMING` row
+  when the link is about to expire, retrying failures until expiry.
+- Signup questions (including locked ones) require text in DE and EN and every
+  checkbox option label in both languages, enforced server- and client-side;
+  existing single-language rows keep the player-side fallback rendering.
+- The join questions step shows the capacity/waiting-list note whenever the
+  event has a capacity and the signup flow is on; join endpoints expose the raw
+  `capacity`.
+- The confirm page shows its own "Mail-Adresse bestätigt" success screen when a
+  completion mail was sent (or a success toast after navigating when none was);
+  all mail-sent screens use the honest `join.pendingSent` copy.
 - Tournaments, cubes, votes, optimizer pods, Swiss rounds/matches, standings,
   photos, PDFs, exports, batch simulation/test tooling, WebSocket updates.
 
@@ -76,13 +93,14 @@ standings, and PDF/CSV/ZIP exports. German/English UI and bilingual mails.
   `frontend/src/i18n/{de,en}.json`.
 
 ## Tests
-- Backend: `cd backend && .venv/bin/pytest -q` (1554 passed, 2 skipped at last
+- Backend: `cd backend && .venv/bin/pytest -q` (1594 passed, 4 skipped at last
   run; known wall-clock flake `tests/test_batch_simulator.py::test_deterministic`
   may fail and be deselected; `tests/test_signup_flow.py`,
-  `tests/test_mail_text.py` and `tests/test_waiting_list.py` cover the unified
-  signup flow, completion mail, waiting list and payment).
+  `tests/test_mail_text.py`, `tests/test_waiting_list.py`,
+  `tests/test_payment_reminder.py` and `tests/test_last_chance.py` cover the
+  unified signup flow, completion mail, waiting list, payment and follow-ups).
 - Frontend: `cd frontend && NODE_OPTIONS=--no-experimental-webstorage VITEST_SKIP_INSTALL_CHECKS=1 npx vitest run`
-  (734 passed, 66 files).
+  (765 passed, 67 files).
 - PostgreSQL migration test in the sandbox: Docker CLI/podman fail with
   sandbox permission errors, but the host PostgreSQL from `docker-compose.yml`
   is reachable on `localhost:5432` (`drafttool`/`drafttool`). Create a
@@ -113,12 +131,16 @@ standings, and PDF/CSV/ZIP exports. German/English UI and bilingual mails.
   with `curl -s --unix-socket /var/run/docker.sock -X POST -H 'Content-Length: 0'
   http://localhost/containers/cobs-v2-db/start` (works from some sandbox
   sessions even when the `docker` CLI is blocked). Last run on this branch:
-  `2 passed in 7.89s`.
+  `4 passed in 13.39s`.
 - `failcases.md` (untracked by design) records known accepted failure modes,
   including waiting-list items 16–21 and the unified signup-flow failure modes
   copied from `docs/signup-flow-design.md` section 7.
 
 ## Docs
+- `docs/signup-payment-followups-design.md` — settled design for the signup
+  and payment follow-ups (confirm success screen, capacity note, bilingual
+  questions, last-chance mail, payment reminder/overoverdue, hours deadline).
+- `plan-signup-payment-followups.md` — implementation plan for the follow-ups.
 - `docs/signup-flow-design.md` — settled design for the unified signup flow
   and customizable completion mail (supersedes payment/text parts of the
   waiting-list design and the separate email-confirmation toggle).
