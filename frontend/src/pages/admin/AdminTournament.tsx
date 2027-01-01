@@ -640,11 +640,11 @@ function CubesTab({ tournament, onRefetch }: { tournament: TournamentDetail; onR
 function PlayersTab({
   tournament,
   onRefetch,
-  paymentDeadlineDays,
+  paymentDeadlineHours,
 }: {
   tournament: TournamentDetail;
   onRefetch: Reload;
-  paymentDeadlineDays: number | null;
+  paymentDeadlineHours: number | null;
 }) {
   const { t, i18n } = useTranslation();
   const { token, setToken, user } = useAuth();
@@ -685,8 +685,8 @@ function PlayersTab({
   );
   const paymentDue = (tpId: string) => {
     const confirmedAt = paymentByPlayer[tpId]?.confirmed_at;
-    if (!confirmedAt || paymentDeadlineDays == null) return null;
-    return formatDeadline(new Date(Date.parse(confirmedAt) + paymentDeadlineDays * 86_400_000).toISOString());
+    if (!confirmedAt || paymentDeadlineHours == null) return null;
+    return formatDeadline(new Date(Date.parse(confirmedAt) + paymentDeadlineHours * 3_600_000).toISOString());
   };
 
   const playerVotes = useMemo(() => {
@@ -2099,7 +2099,7 @@ export function AdminTournament() {
           <PlayersTab
             tournament={tournament}
             onRefetch={refetch}
-            paymentDeadlineDays={signupSettings?.payment_deadline_days ?? null}
+            paymentDeadlineHours={signupSettings?.payment_deadline_hours ?? null}
           />
         </Tabs.Panel>
         <Tabs.Panel value="drafts">

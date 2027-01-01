@@ -26,7 +26,7 @@ async def make_mail_tournament(
     """Create an event with signup settings and two regular questions.
 
     enabled=True enables the full signup flow through PUT /signup-settings with
-    a valid template ("Bank: Test", payment_deadline_days=7, mail account).
+    a valid template ("Bank: Test", payment_deadline_hours=168, mail account).
     enabled=False leaves the flag off for legacy joins.
     Returns (tournament_id, join_token).
     """
@@ -66,7 +66,7 @@ async def make_mail_tournament(
                 "password": "app-pw",
                 "confirm_expiry_hours": hours,
                 "capacity": capacity,
-                "payment_deadline_days": 7,
+                "payment_deadline_hours": 168,
                 "subject": DEFAULT_COMPLETION_SUBJECT,
                 "body": DEFAULT_COMPLETION_BODY.replace(
                     PAYMENT_DETAILS_MARKER, "Bank: Test"

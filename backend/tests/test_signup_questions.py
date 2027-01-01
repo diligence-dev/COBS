@@ -69,7 +69,7 @@ async def _enable(client: AsyncClient, ah: dict, tid: str) -> None:
             "password": "app-pw",
             "confirm_expiry_hours": 48,
             "capacity": None,
-            "payment_deadline_days": 7,
+            "payment_deadline_hours": 168,
             "subject": "{event} - Anmeldung vollständig",
             "body": "Bank: Test",
         },

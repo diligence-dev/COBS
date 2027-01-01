@@ -99,10 +99,10 @@ async def confirm_signup(
         if (
             created
             and tournament.signup_flow_enabled
-            and tournament.payment_deadline_days is not None
+            and tournament.payment_deadline_hours is not None
         ):
             amount = await amount_answer_for_player(db, tournament_id, player.id)
-            pay_deadline = now + timedelta(days=tournament.payment_deadline_days)
+            pay_deadline = now + timedelta(hours=tournament.payment_deadline_hours)
         user_id = user.id
         await db.execute(delete(PendingSignup).where(PendingSignup.id == pending_id))
         await db.commit()

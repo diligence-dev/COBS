@@ -395,7 +395,7 @@
     "waitlistDelete": "Delete",
     "waitlistDeleteTitle": "Delete waiting list entry?",
     "waitlistDeleteText": "The person loses their waiting list spot; no mail is sent.",
-    "paymentDeadlineDays": "Payment deadline (days)",
+    "paymentDeadlineHours": "Payment deadline (hours)",
     "playerPaid": "Paid",
     "playerPaymentDue": "Payment due",
     "playerOverdue": "Overdue",

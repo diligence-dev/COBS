@@ -26,7 +26,7 @@ export function SignupFlowCard({
   const [password, setPassword] = useState("");
   const [expiryHours, setExpiryHours] = useState<number | string>(tournament.confirm_expiry_hours);
   const [capacity, setCapacity] = useState<number | string>("");
-  const [deadlineDays, setDeadlineDays] = useState<number | string>("");
+  const [deadlineHours, setDeadlineHours] = useState<number | string>("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [saving, setSaving] = useState(false);
@@ -39,7 +39,7 @@ export function SignupFlowCard({
     setPassword("");
     setExpiryHours(settings.confirm_expiry_hours);
     setCapacity(settings.capacity ?? "");
-    setDeadlineDays(settings.payment_deadline_days ?? "");
+    setDeadlineHours(settings.payment_deadline_hours ?? "");
     setSubject(settings.subject);
     setBody(settings.body);
   }, [settings]);
@@ -63,7 +63,7 @@ export function SignupFlowCard({
             ...(password ? { password } : {}),
             confirm_expiry_hours: typeof expiryHours === "number" ? expiryHours : null,
             capacity: typeof capacity === "number" ? capacity : null,
-            payment_deadline_days: typeof deadlineDays === "number" ? deadlineDays : null,
+            payment_deadline_hours: typeof deadlineHours === "number" ? deadlineHours : null,
             subject,
             body,
           }
@@ -142,9 +142,9 @@ export function SignupFlowCard({
               allowDecimal={false}
             />
             <NumberInput
-              label={t("adminTournament.paymentDeadlineDays")}
-              value={deadlineDays}
-              onChange={setDeadlineDays}
+              label={t("adminTournament.paymentDeadlineHours")}
+              value={deadlineHours}
+              onChange={setDeadlineHours}
               min={1}
               allowDecimal={false}
             />

@@ -566,13 +566,13 @@ async def join_tournament(
     completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
-        and tournament.payment_deadline_days is not None
+        and tournament.payment_deadline_hours is not None
     )
     amount = ""
     pay_deadline = None
     if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
-        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
+        pay_deadline = tp.confirmed_at + timedelta(hours=tournament.payment_deadline_hours)
     await db.commit()
 
     if created:
@@ -643,13 +643,13 @@ async def join_tournament_authenticated(
     completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
-        and tournament.payment_deadline_days is not None
+        and tournament.payment_deadline_hours is not None
     )
     amount = ""
     pay_deadline = None
     if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
-        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
+        pay_deadline = tp.confirmed_at + timedelta(hours=tournament.payment_deadline_hours)
     await db.commit()
 
     if created:
@@ -696,7 +696,7 @@ async def resend_completion_mail(
         )
     if (
         not tournament.signup_flow_enabled
-        or tournament.payment_deadline_days is None
+        or tournament.payment_deadline_hours is None
         or tp.confirmed_at is None
         or not user.email
     ):
@@ -704,7 +704,7 @@ async def resend_completion_mail(
             status_code=400, detail="Bestätigungsmail nicht verfügbar"
         )
     amount = await amount_answer_for_player(db, tournament_id, tp.id)
-    pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
+    pay_deadline = tp.confirmed_at + timedelta(hours=tournament.payment_deadline_hours)
     try:
         await mail.send_completion(
             tournament,
@@ -1039,7 +1039,7 @@ def _signup_settings_response(tournament: Tournament) -> SignupSettings:
         password_set=tournament.mail_password_enc is not None,
         confirm_expiry_hours=tournament.confirm_expiry_hours,
         capacity=tournament.capacity,
-        payment_deadline_days=tournament.payment_deadline_days,
+        payment_deadline_hours=tournament.payment_deadline_hours,
         subject=(
             tournament.completion_subject
             if tournament.completion_subject is not None
@@ -1147,9 +1147,9 @@ async def update_signup_settings(
         else tournament.confirm_expiry_hours
     )
     deadline = (
-        body.payment_deadline_days
-        if "payment_deadline_days" in body.model_fields_set
-        else tournament.payment_deadline_days
+        body.payment_deadline_hours
+        if "payment_deadline_hours" in body.model_fields_set
+        else tournament.payment_deadline_hours
     )
     if deadline is None:
         raise HTTPException(
@@ -1193,7 +1193,7 @@ async def update_signup_settings(
     tournament.mail_password_enc = mail_password_enc
     tournament.confirm_expiry_hours = expiry
     tournament.capacity = capacity
-    tournament.payment_deadline_days = deadline
+    tournament.payment_deadline_hours = deadline
     tournament.completion_subject = subject
     tournament.completion_body = body_text
     await ensure_locked_questions(db, tournament)
@@ -1212,8 +1212,8 @@ async def get_payment_status(
         raise HTTPException(status_code=404, detail="Tournament not found")
     now = datetime.now(timezone.utc)
     deadline = (
-        timedelta(days=tournament.payment_deadline_days)
-        if tournament.payment_deadline_days is not None
+        timedelta(hours=tournament.payment_deadline_hours)
+        if tournament.payment_deadline_hours is not None
         else None
     )
     result = await db.execute(

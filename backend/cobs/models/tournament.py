@@ -42,7 +42,7 @@ class Tournament(TimestampMixin, Base):
         Integer, default=48, server_default="48"
     )
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    payment_deadline_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_deadline_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
     completion_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     mail_host: Mapped[str | None] = mapped_column(String(255), nullable=True)

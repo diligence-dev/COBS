@@ -34,7 +34,7 @@ const makeSettings = (overrides: Partial<SignupSettings> = {}): SignupSettings =
   password_set: false,
   confirm_expiry_hours: 48,
   capacity: null,
-  payment_deadline_days: null,
+  payment_deadline_hours: null,
   subject: "{event} - Anmeldung vollständig",
   body: "Hallo {name},\nZahlung an:\n\n{payment_details}",
   ...overrides,
@@ -89,7 +89,7 @@ describe("SignupFlowCard", () => {
     const password = label(de.adminTournament.mailPassword);
     const expiry = label(de.adminTournament.mailExpiryHours);
     const capacity = label(de.adminTournament.capacity);
-    const deadline = label(de.adminTournament.paymentDeadlineDays);
+    const deadline = label(de.adminTournament.paymentDeadlineHours);
     const subject = label(de.adminTournament.completionSubject);
     const body = label(de.adminTournament.completionBody);
     expect(address).toHaveValue("");
@@ -107,7 +107,7 @@ describe("SignupFlowCard", () => {
     await user.type(address, "turnier@example.org");
     await user.type(host, "smtp.example.org");
     await user.type(password, "secret");
-    await user.type(deadline, "7");
+    await user.type(deadline, "168");
     fireEvent.change(body, { target: { value: "Hallo {name},\nBank: Test" } });
     await user.click(screen.getByRole("button", { name: de.common.save }));
 
@@ -121,7 +121,7 @@ describe("SignupFlowCard", () => {
         password: "secret",
         confirm_expiry_hours: 48,
         capacity: null,
-        payment_deadline_days: 7,
+        payment_deadline_hours: 168,
         subject: "{event} - Anmeldung vollständig",
         body: "Hallo {name},\nBank: Test",
       }],
@@ -155,7 +155,7 @@ describe("SignupFlowCard", () => {
       mail_host: "smtp.example.org",
       mail_port: 587,
       password_set: true,
-      payment_deadline_days: 7,
+      payment_deadline_hours: 168,
       subject: "Betreff",
       body: "Bank: Test",
     });
@@ -204,7 +204,7 @@ describe("SignupFlowCard", () => {
       mail_host: "smtp.example.org",
       mail_port: 587,
       password_set: true,
-      payment_deadline_days: 7,
+      payment_deadline_hours: 168,
       subject: "Betreff",
       body: "Bank: Test",
     });
@@ -230,7 +230,7 @@ describe("SignupFlowCard", () => {
         mail_port: 587,
         confirm_expiry_hours: 48,
         capacity: null,
-        payment_deadline_days: 7,
+        payment_deadline_hours: 168,
         subject: "Betreff",
         body: "Bank: Test",
       }],

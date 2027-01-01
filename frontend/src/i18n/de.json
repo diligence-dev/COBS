@@ -395,7 +395,7 @@
     "waitlistDelete": "Löschen",
     "waitlistDeleteTitle": "Wartelisteneintrag löschen?",
     "waitlistDeleteText": "Die Person verliert ihren Wartelistenplatz; es wird keine Mail verschickt.",
-    "paymentDeadlineDays": "Zahlungsfrist (Tage)",
+    "paymentDeadlineHours": "Zahlungsfrist (Stunden)",
     "playerPaid": "Bezahlt",
     "playerPaymentDue": "Bezahlung bis",
     "playerOverdue": "Überfällig",

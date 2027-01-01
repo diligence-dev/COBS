@@ -198,7 +198,7 @@ export interface SignupSettings {
   password_set: boolean;
   confirm_expiry_hours: number;
   capacity: number | null;
-  payment_deadline_days: number | null;
+  payment_deadline_hours: number | null;
   subject: string;
   body: string;
 }
@@ -212,7 +212,7 @@ export interface SignupSettingsUpdate {
   password?: string;
   confirm_expiry_hours?: number | null;
   capacity?: number | null;
-  payment_deadline_days?: number | null;
+  payment_deadline_hours?: number | null;
   subject?: string | null;
   body?: string | null;
 }

@@ -345,6 +345,31 @@ def test_mail_migration_from_production_head(monkeypatch):
     assert q("SELECT confirm_expiry_hours FROM tournaments") == [48]
 
 
+def test_payment_deadline_hours_migration_converts_days(monkeypatch):
+    monkeypatch.setattr(settings, "database_url", PG_URL)
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+
+    _run([("DROP SCHEMA public CASCADE", {}), ("CREATE SCHEMA public", {})])
+    command.upgrade(cfg, "c4d5e6f7a8b9")
+
+    area_id = q("SELECT id::text FROM areas WHERE is_default")[0]
+    tournament_id = str(uuid.uuid4())
+    _run([
+        (
+            "INSERT INTO tournaments (id, name, status, join_code, max_rounds, "
+            "join_token, area_id, payment_deadline_days) VALUES (:id, 'Existing', "
+            "'SETUP', 'HOURS001', 3, 'hours-token', :area, 7)",
+            {"id": tournament_id, "area": area_id},
+        ),
+    ])
+
+    command.upgrade(cfg, "head")
+    assert q("SELECT payment_deadline_hours FROM tournaments") == [168]
+
+    command.downgrade(cfg, "c4d5e6f7a8b9")
+    assert q("SELECT payment_deadline_days FROM tournaments") == [7]
+
+
 def test_amount_prefill_migration_backfills_existing_questions(monkeypatch):
     monkeypatch.setattr(settings, "database_url", PG_URL)
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))

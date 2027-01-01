@@ -259,7 +259,7 @@ def _settings_body(**overrides) -> dict:
         **MAIL_ACCOUNT,
         "confirm_expiry_hours": 48,
         "capacity": None,
-        "payment_deadline_days": 7,
+        "payment_deadline_hours": 168,
         "subject": DEFAULT_COMPLETION_SUBJECT,
         "body": VALID_BODY,
     }
@@ -313,7 +313,7 @@ async def test_enable_requires_mail_deadline_and_template(
         "password_set": False,
         "confirm_expiry_hours": 48,
         "capacity": None,
-        "payment_deadline_days": None,
+        "payment_deadline_hours": None,
         "subject": DEFAULT_COMPLETION_SUBJECT,
         "body": DEFAULT_COMPLETION_BODY,
     }
@@ -321,7 +321,7 @@ async def test_enable_requires_mail_deadline_and_template(
     assert stored.signup_flow_enabled is False
     assert stored.mail_host is None and stored.mail_username is None
     assert stored.mail_port is None and stored.mail_password_enc is None
-    assert stored.payment_deadline_days is None
+    assert stored.payment_deadline_hours is None
     assert stored.completion_subject is None and stored.completion_body is None
     assert await all_questions(db_session, uuid.UUID(tid)) == []
 
@@ -381,7 +381,7 @@ async def test_enable_stores_settings_and_locked_questions(
         "password_set": True,
         "confirm_expiry_hours": 24,
         "capacity": 16,
-        "payment_deadline_days": 7,
+        "payment_deadline_hours": 168,
         "subject": DEFAULT_COMPLETION_SUBJECT,
         "body": VALID_BODY,
     }
@@ -878,7 +878,7 @@ async def test_overdue_needs_signup_flow_enabled(
     past = datetime.now(timezone.utc) - timedelta(days=8)
     for tid in (off_tid, on_tid):
         tournament = await db_session.get(Tournament, uuid.UUID(tid))
-        tournament.payment_deadline_days = 7
+        tournament.payment_deadline_hours = 168
         player = await db_session.scalar(
             select(TournamentPlayer).where(
                 TournamentPlayer.tournament_id == uuid.UUID(tid)

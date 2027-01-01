@@ -44,7 +44,7 @@ def test_new_columns_and_defaults():
     t, tp, p = Tournament.__table__.c, TournamentPlayer.__table__.c, PendingSignup.__table__.c
     assert t.capacity.nullable and t.capacity.default is None
     assert t.signup_flow_enabled.default.arg is False
-    assert t.payment_deadline_days.nullable
+    assert t.payment_deadline_hours.nullable
     assert t.completion_subject.nullable and t.completion_body.nullable
     for dropped in ("require_email", "payment_enabled", "payment_info_de", "payment_info_en"):
         assert dropped not in t
@@ -433,7 +433,7 @@ async def test_overdue_needs_signup_flow_enabled(client, db_session):
     )
     assert r.status_code == 200, r.text
     tournament = await db_session.get(Tournament, uuid.UUID(tid))
-    tournament.payment_deadline_days = 7
+    tournament.payment_deadline_hours = 168
     player = await db_session.scalar(
         select(TournamentPlayer).where(
             TournamentPlayer.tournament_id == uuid.UUID(tid)

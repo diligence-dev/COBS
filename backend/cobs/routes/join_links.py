@@ -79,13 +79,13 @@ async def _join_account(
     completion_mail_sent = (
         created
         and tournament.signup_flow_enabled
-        and tournament.payment_deadline_days is not None
+        and tournament.payment_deadline_hours is not None
     )
     amount = ""
     pay_deadline = None
     if completion_mail_sent:
         amount = await amount_answer_for_player(db, tournament_id, tp.id)
-        pay_deadline = tp.confirmed_at + timedelta(days=tournament.payment_deadline_days)
+        pay_deadline = tp.confirmed_at + timedelta(hours=tournament.payment_deadline_hours)
     await db.commit()
     if created:
         await broadcast_player_joined(tournament_id, tp)

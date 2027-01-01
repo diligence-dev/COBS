@@ -102,7 +102,7 @@ const makeSignupSettings = (overrides: Partial<SignupSettings> = {}): SignupSett
   password_set: false,
   confirm_expiry_hours: 48,
   capacity: null,
-  payment_deadline_days: null,
+  payment_deadline_hours: null,
   subject: "{event} - Anmeldung vollständig",
   body: "Hallo {name},\nBank: Test",
   ...overrides,
@@ -848,7 +848,7 @@ describe("AdminTournament signup flow", () => {
     expect(screen.queryByText(de.adminTournament.signupQuestions)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(de.adminTournament.mailAddress)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(de.adminTournament.mailHost)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(de.adminTournament.paymentDeadlineDays)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(de.adminTournament.paymentDeadlineHours)).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: de.adminTournament.signupAnswers })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: de.adminTournament.pendingSignups })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: de.adminTournament.waitlist })).not.toBeInTheDocument();
@@ -925,7 +925,7 @@ describe("AdminTournament signup flow", () => {
 });
 
 describe("AdminTournament payments", () => {
-  const enabledSettings = makeSignupSettings({ enabled: true, payment_deadline_days: 7 });
+  const enabledSettings = makeSignupSettings({ enabled: true, payment_deadline_hours: 168 });
 
   it("toggles paid and marks overdue players", async () => {
     tournament = { ...tournamentBase, signup_flow_enabled: true };
@@ -1028,7 +1028,7 @@ describe("AdminTournament payments", () => {
 
   it("hides the paid column when the flag is off", async () => {
     tournament = { ...tournamentBase, signup_flow_enabled: false };
-    signupSettings = makeSignupSettings({ payment_deadline_days: 7 });
+    signupSettings = makeSignupSettings({ payment_deadline_hours: 168 });
     await openPlayersTab();
 
     await screen.findByRole("cell", { name: /^max/ });
@@ -1111,7 +1111,7 @@ describe("AdminTournament waiting list", () => {
       mail_host: "smtp.example.org",
       mail_port: 465,
       password_set: true,
-      payment_deadline_days: 7,
+      payment_deadline_hours: 168,
       subject: "Betreff",
       body: "Bank: Test",
     });
@@ -1137,7 +1137,7 @@ describe("AdminTournament waiting list", () => {
       mail_port: 465,
       confirm_expiry_hours: 48,
       capacity: 5,
-      payment_deadline_days: 7,
+      payment_deadline_hours: 168,
       subject: "Betreff",
       body: "Bank: Test",
     });
