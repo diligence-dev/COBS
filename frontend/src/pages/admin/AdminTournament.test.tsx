@@ -199,7 +199,7 @@ beforeEach(() => {
       const body = JSON.parse(String(init.body)) as { paid: boolean };
       paymentStatus = paymentStatus.map((entry) => (
         entry.tp_id === paid[1]
-          ? { ...entry, paid: body.paid, overdue: entry.overdue && !body.paid }
+          ? { ...entry, paid: body.paid, overdue: entry.overdue && !body.paid, overoverdue: entry.overoverdue && !body.paid }
           : entry
       ));
       return { paid: body.paid } as never;
@@ -931,8 +931,14 @@ describe("AdminTournament payments", () => {
     tournament = { ...tournamentBase, signup_flow_enabled: true };
     signupSettings = enabledSettings;
     paymentStatus = [
-      { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
-      { tp_id: "tp2", username: "eva", paid: true, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: true, overoverdue: false, deadline: "2026-12-08T10:00:00Z",
+      },
+      {
+        tp_id: "tp2", username: "eva", paid: true, confirmed_at: "2026-12-20T10:00:00Z",
+        overdue: false, overoverdue: false, deadline: "2026-12-27T10:00:00Z",
+      },
     ];
     const user = await openPlayersTab();
 
@@ -979,8 +985,14 @@ describe("AdminTournament payments", () => {
     tournament = { ...tournamentBase, signup_flow_enabled: true };
     signupSettings = enabledSettings;
     paymentStatus = [
-      { tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z", overdue: true },
-      { tp_id: "tp2", username: "eva", paid: false, confirmed_at: "2026-12-20T10:00:00Z", overdue: false },
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: true, overoverdue: false, deadline: "2026-12-08T10:00:00Z",
+      },
+      {
+        tp_id: "tp2", username: "eva", paid: false, confirmed_at: "2026-12-20T10:00:00Z",
+        overdue: false, overoverdue: false, deadline: "2026-12-27T10:00:00Z",
+      },
     ];
     await openPlayersTab();
 
@@ -992,11 +1004,114 @@ describe("AdminTournament payments", () => {
     expect(within(playerRow("eva")).getByText("27.12.2026, 11:00")).toBeInTheDocument();
   });
 
+  it("shows the overoverdue badge with the latest deadline", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
+    paymentStatus = [
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: true, overoverdue: true, deadline: "2026-12-05T11:00:00Z",
+      },
+    ];
+    await openPlayersTab();
+
+    const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+    const dueColumn = headers.indexOf(de.adminTournament.playerPaymentDue);
+    const maxRow = await waitFor(() => playerRow("max"));
+    const dueCell = within(maxRow).getAllByRole("cell")[dueColumn];
+    expect(within(dueCell).getByText(de.adminTournament.playerOveroverdue)).toBeInTheDocument();
+    expect(within(dueCell).getByText("05.12.2026, 12:00")).toBeInTheDocument();
+    expect(within(dueCell).queryByText(de.adminTournament.playerOverdue)).not.toBeInTheDocument();
+  });
+
+  it("sends the payment reminder to overdue players", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
+    paymentStatus = [
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: true, overoverdue: false, deadline: "2026-12-08T10:00:00Z",
+      },
+      {
+        tp_id: "tp2", username: "eva", paid: false, confirmed_at: "2026-12-20T10:00:00Z",
+        overdue: false, overoverdue: false, deadline: "2026-12-27T10:00:00Z",
+      },
+    ];
+    const user = await openPlayersTab();
+
+    const input = await screen.findByLabelText(de.adminTournament.paymentReminderHours, { exact: false });
+    expect(input).toHaveValue("48");
+    await user.click(screen.getByRole("button", { name: de.adminTournament.paymentReminderSend }));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.paymentReminderTitle });
+    expect(within(dialog).getByText(i18n.t("adminTournament.paymentReminderText", {
+      count: 1,
+      hours: 48,
+    }))).toBeInTheDocument();
+
+    const post = hold("POST /tournaments/t1/payment-reminder");
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.paymentReminderSend }));
+    await waitFor(() => expect(calls("POST /tournaments/t1/payment-reminder")).toBe(1));
+    const request = mockFetch.mock.calls.find(
+      ([path, init]) => path === "/tournaments/t1/payment-reminder" && init?.method === "POST"
+    );
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ deadline_hours: 48 });
+
+    const statusCalls = calls("GET /tournaments/t1/payment-status");
+    await act(async () => post.resolve({ sent: 1, failed: [] }));
+    expect(await within(dialog).findByText(i18n.t("adminTournament.paymentReminderSent", { count: 1 }))).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.paymentReminderClose }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(calls("GET /tournaments/t1/payment-status")).toBeGreaterThan(statusCalls));
+  });
+
+  it("lists failed addresses in the reminder result", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
+    paymentStatus = [
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: true, overoverdue: false, deadline: "2026-12-08T10:00:00Z",
+      },
+    ];
+    const user = await openPlayersTab();
+    await user.click(screen.getByRole("button", { name: de.adminTournament.paymentReminderSend }));
+
+    const dialog = await screen.findByRole("dialog", { name: de.adminTournament.paymentReminderTitle });
+    const post = hold("POST /tournaments/t1/payment-reminder");
+    await user.click(within(dialog).getByRole("button", { name: de.adminTournament.paymentReminderSend }));
+    await act(async () => post.resolve({
+      sent: 1,
+      failed: [{ username: "eva", email: "eva@example.com" }],
+    }));
+
+    expect(await within(dialog).findByText(de.adminTournament.paymentReminderFailed)).toBeInTheDocument();
+    expect(within(dialog).getByText("eva@example.com")).toBeInTheDocument();
+  });
+
+  it("disables the reminder button when no entry is overdue", async () => {
+    tournament = { ...tournamentBase, signup_flow_enabled: true };
+    signupSettings = enabledSettings;
+    paymentStatus = [
+      {
+        tp_id: "tp1", username: "max", paid: true, confirmed_at: "2026-12-01T10:00:00Z",
+        overdue: false, overoverdue: false, deadline: "2026-12-08T10:00:00Z",
+      },
+    ];
+    await openPlayersTab();
+
+    expect(await screen.findByRole("button", { name: de.adminTournament.paymentReminderSend })).toBeDisabled();
+  });
+
   it("shows no payment due date without a confirmation date", async () => {
     tournament = { ...tournamentBase, signup_flow_enabled: true };
     signupSettings = enabledSettings;
     paymentStatus = [
-      { tp_id: "tp1", username: "max", paid: false, confirmed_at: null, overdue: false },
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: null,
+        overdue: false, overoverdue: false, deadline: null,
+      },
     ];
     await openPlayersTab();
 
@@ -1014,8 +1129,14 @@ describe("AdminTournament payments", () => {
       players: tournamentBase.players.map((p) => (p.id === "tp2" ? { ...p, dropped: true } : p)),
     };
     paymentStatus = [
-      { tp_id: "tp1", username: "max", paid: false, confirmed_at: null, overdue: false },
-      { tp_id: "tp2", username: "eva", paid: true, confirmed_at: null, overdue: false },
+      {
+        tp_id: "tp1", username: "max", paid: false, confirmed_at: null,
+        overdue: false, overoverdue: false, deadline: null,
+      },
+      {
+        tp_id: "tp2", username: "eva", paid: true, confirmed_at: null,
+        overdue: false, overoverdue: false, deadline: null,
+      },
     ];
     await openPlayersTab();
 

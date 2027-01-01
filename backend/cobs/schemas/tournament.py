@@ -88,10 +88,26 @@ class PaymentStatusEntry(BaseModel):
     paid: bool
     confirmed_at: datetime | None
     overdue: bool
+    overoverdue: bool
+    deadline: datetime | None
 
 
 class PaidUpdate(BaseModel):
     paid: bool
+
+
+class PaymentReminderRequest(BaseModel):
+    deadline_hours: Annotated[int, Field(ge=1)]
+
+
+class PaymentReminderFailure(BaseModel):
+    username: str
+    email: str
+
+
+class PaymentReminderResult(BaseModel):
+    sent: int
+    failed: list[PaymentReminderFailure]
 
 
 class TournamentDetailResponse(TournamentResponse):

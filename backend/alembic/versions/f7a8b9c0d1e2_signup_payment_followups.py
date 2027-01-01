@@ -7,6 +7,7 @@ Create Date: 2027-01-01 10:00:00.000000
 """
 from typing import Sequence, Union
 
+import sqlalchemy as sa
 from alembic import op
 
 
@@ -26,9 +27,14 @@ def upgrade() -> None:
         "UPDATE tournaments SET payment_deadline_hours = payment_deadline_hours * 24 "
         "WHERE payment_deadline_hours IS NOT NULL"
     )
+    op.add_column(
+        "tournament_players",
+        sa.Column("payment_reminder_deadline", sa.DateTime(timezone=True), nullable=True),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("tournament_players", "payment_reminder_deadline")
     op.execute(
         "UPDATE tournaments SET payment_deadline_hours = payment_deadline_hours / 24 "
         "WHERE payment_deadline_hours IS NOT NULL"

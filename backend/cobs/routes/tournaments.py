@@ -74,6 +74,9 @@ from cobs.schemas.tournament import (
     JoinQuestions,
     JoinTournamentRequest,
     PaidUpdate,
+    PaymentReminderFailure,
+    PaymentReminderRequest,
+    PaymentReminderResult,
     PaymentStatusEntry,
     PlayerSignupAnswers,
     SignupAnswerResponse,
@@ -1201,6 +1204,31 @@ async def update_signup_settings(
     return _signup_settings_response(tournament)
 
 
+def payment_state(
+    tournament: Tournament, tp: TournamentPlayer, now: datetime
+) -> tuple[datetime | None, bool, bool]:
+    """(latest deadline, overdue, overoverdue) for one player row."""
+    original = (
+        tp.confirmed_at + timedelta(hours=tournament.payment_deadline_hours)
+        if tp.confirmed_at is not None and tournament.payment_deadline_hours is not None
+        else None
+    )
+    deadline = tp.payment_reminder_deadline or original
+    overdue = (
+        tournament.signup_flow_enabled
+        and not tp.paid
+        and not tp.dropped
+        and original is not None
+        and now > original
+    )
+    overoverdue = (
+        overdue
+        and tp.payment_reminder_deadline is not None
+        and now > tp.payment_reminder_deadline
+    )
+    return deadline, overdue, overoverdue
+
+
 @router.get("/{tournament_id}/payment-status", response_model=list[PaymentStatusEntry])
 async def get_payment_status(
     tournament_id: uuid.UUID,
@@ -1211,11 +1239,6 @@ async def get_payment_status(
     if not tournament:
         raise HTTPException(status_code=404, detail="Tournament not found")
     now = datetime.now(timezone.utc)
-    deadline = (
-        timedelta(hours=tournament.payment_deadline_hours)
-        if tournament.payment_deadline_hours is not None
-        else None
-    )
     result = await db.execute(
         select(TournamentPlayer, User)
         .join(User, User.id == TournamentPlayer.user_id)
@@ -1224,14 +1247,7 @@ async def get_payment_status(
     )
     entries = []
     for tp, player_user in result.all():
-        overdue = (
-            tournament.signup_flow_enabled
-            and not tp.paid
-            and not tp.dropped
-            and tp.confirmed_at is not None
-            and deadline is not None
-            and now > tp.confirmed_at + deadline
-        )
+        deadline, overdue, overoverdue = payment_state(tournament, tp, now)
         entries.append(
             PaymentStatusEntry(
                 tp_id=tp.id,
@@ -1239,6 +1255,8 @@ async def get_payment_status(
                 paid=tp.paid,
                 confirmed_at=tp.confirmed_at,
                 overdue=overdue,
+                overoverdue=overoverdue,
+                deadline=deadline,
             )
         )
     return entries
@@ -1263,6 +1281,53 @@ async def set_player_paid(
     tp.paid = body.paid
     await db.commit()
     return PaidUpdate(paid=tp.paid)
+
+
+@router.post("/{tournament_id}/payment-reminder", response_model=PaymentReminderResult)
+async def send_payment_reminder(
+    tournament_id: uuid.UUID,
+    body: PaymentReminderRequest,
+    user: User = Depends(require_tournament_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    tournament = await db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Tournament not found")
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        select(TournamentPlayer, User)
+        .join(User, User.id == TournamentPlayer.user_id)
+        .where(TournamentPlayer.tournament_id == tournament_id)
+        .order_by(TournamentPlayer.created_at)
+    )
+    sent = 0
+    failed: list[PaymentReminderFailure] = []
+    for tp, player_user in result.all():
+        _, overdue, overoverdue = payment_state(tournament, tp, now)
+        email = player_user.email
+        if not (overdue or overoverdue) or not email:
+            continue
+        pay_deadline = now + timedelta(hours=body.deadline_hours)
+        amount = await amount_answer_for_player(db, tournament_id, tp.id)
+        try:
+            await mail.send_completion(
+                tournament,
+                to=email,
+                username=player_user.username,
+                amount=amount,
+                pay_deadline=pay_deadline,
+            )
+        except RuntimeError:
+            failed.append(
+                PaymentReminderFailure(
+                    username=player_user.username, email=email
+                )
+            )
+            continue
+        tp.payment_reminder_deadline = pay_deadline
+        sent += 1
+    await db.commit()
+    return PaymentReminderResult(sent=sent, failed=failed)
 
 
 @router.delete("/{tournament_id}/cubes/{cube_id}", status_code=204)

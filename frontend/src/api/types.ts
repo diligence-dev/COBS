@@ -224,6 +224,19 @@ export interface PaymentStatusEntry {
   paid: boolean;
   confirmed_at: string | null;
   overdue: boolean;
+  overoverdue: boolean;
+  deadline: string | null;
+}
+
+export interface PaymentReminderFailure {
+  username: string;
+  email: string;
+}
+
+/** POST /tournaments/{id}/payment-reminder: result of a reminder run. */
+export interface PaymentReminderResult {
+  sent: number;
+  failed: PaymentReminderFailure[];
 }
 
 export interface TournamentCube {

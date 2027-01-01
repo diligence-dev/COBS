@@ -72,6 +72,7 @@ import { SignupAnswersTable } from "../../components/admin/SignupAnswersTable";
 import { SignupFlowCard } from "../../components/admin/SignupFlowCard";
 import { SignupQuestionsCard } from "../../components/admin/SignupQuestionsCard";
 import { PendingSignupsCard } from "../../components/admin/PendingSignupsCard";
+import { PaymentReminderModal } from "../../components/admin/PaymentReminderModal";
 import { WaitlistCard } from "../../components/admin/WaitlistCard";
 import { TournamentOptimizerCard } from "../../components/optimizer/TournamentOptimizerCard";
 import { PhotoViewer } from "../../components/PhotoViewer";
@@ -88,7 +89,7 @@ import { countPhotos } from "../../components/rescue/counts";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { hasTimer } from "../../utils/timer";
 import { pick } from "../../utils/signupQuestions";
-import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PendingSignupInfo, PlayerSignupAnswers, SignupSettings, PaymentStatusEntry, StandingsEntry, Cube, CubeVoteSummary, Area, WaitlistEntry } from "../../api/types";
+import type { TournamentDetail, Draft, Match, Pod, PlayerPhotoStatus, PendingSignupInfo, PlayerSignupAnswers, SignupSettings, PaymentStatusEntry, PaymentReminderResult, StandingsEntry, Cube, CubeVoteSummary, Area, WaitlistEntry } from "../../api/types";
 
 // Button that downloads `path` to `filename` and shows a spinner while the
 // server generates the file (the full tournament export can take a while, so
@@ -637,14 +638,33 @@ function CubesTab({ tournament, onRefetch }: { tournament: TournamentDetail; onR
 
 // ─── Players Tab ──────────────────────────────────────────────────────────────
 
+/** The payment due cell: overdue badge with the latest deadline, or a dash. */
+function PaymentDueCell({ entry }: { entry: PaymentStatusEntry | undefined }) {
+  const { t } = useTranslation();
+  if (!entry?.deadline) return <>—</>;
+  const badge = entry.overoverdue
+    ? t("adminTournament.playerOveroverdue")
+    : entry.overdue
+      ? t("adminTournament.playerOverdue")
+      : null;
+  return (
+    <Group gap="xs" wrap="nowrap">
+      {badge && (
+        <Badge size="xs" variant="light" color="red">
+          {badge}
+        </Badge>
+      )}
+      <Text size="sm">{formatDeadline(entry.deadline)}</Text>
+    </Group>
+  );
+}
+
 function PlayersTab({
   tournament,
   onRefetch,
-  paymentDeadlineHours,
 }: {
   tournament: TournamentDetail;
   onRefetch: Reload;
-  paymentDeadlineHours: number | null;
 }) {
   const { t, i18n } = useTranslation();
   const { token, setToken, user } = useAuth();
@@ -657,6 +677,10 @@ function PlayersTab({
   const [dropError, setDropError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingPaid, setSavingPaid] = useState<string | null>(null);
+  const [reminderHours, setReminderHours] = useState<number | string>(48);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderResult, setReminderResult] = useState<PaymentReminderResult | null>(null);
+  const [reminderSending, setReminderSending] = useState(false);
   const casual = tournament.is_casual;
   const { data: voteSummary } = useApi<CubeVoteSummary[]>(
     casual ? null : `/tournaments/${tournament.id}/votes/summary`
@@ -683,11 +707,12 @@ function PlayersTab({
     ),
     [paymentStatus]
   );
-  const paymentDue = (tpId: string) => {
-    const confirmedAt = paymentByPlayer[tpId]?.confirmed_at;
-    if (!confirmedAt || paymentDeadlineHours == null) return null;
-    return formatDeadline(new Date(Date.parse(confirmedAt) + paymentDeadlineHours * 3_600_000).toISOString());
-  };
+  const reminderCount = (paymentStatus ?? []).filter((entry) => {
+    const player = tournament.players.find((p) => p.id === entry.tp_id);
+    return (entry.overdue || entry.overoverdue) && !entry.paid && !!player && !player.dropped;
+  }).length;
+  const reminderHoursValid =
+    typeof reminderHours === "number" && Number.isInteger(reminderHours) && reminderHours >= 1;
 
   const playerVotes = useMemo(() => {
     if (!voteSummary) return {};
@@ -755,6 +780,35 @@ function PlayersTab({
       setError(describeError(e, t));
     } finally {
       setSavingPaid(null);
+    }
+  };
+
+  const sendReminder = async () => {
+    if (typeof reminderHours !== "number") return;
+    setReminderSending(true);
+    setError(null);
+    try {
+      const result = await apiFetch<PaymentReminderResult>(
+        `/tournaments/${tournament.id}/payment-reminder`,
+        {
+          method: "POST",
+          body: JSON.stringify({ deadline_hours: reminderHours }),
+        }
+      );
+      setReminderResult(result);
+    } catch (e) {
+      setReminderOpen(false);
+      setError(describeError(e, t));
+    } finally {
+      setReminderSending(false);
+    }
+  };
+
+  const closeReminder = () => {
+    setReminderOpen(false);
+    if (reminderResult) {
+      setReminderResult(null);
+      void awaitRefresh(refetchPaymentStatus());
     }
   };
 
@@ -828,16 +882,7 @@ function PlayersTab({
                 )}
                 {paymentsEnabled && (
                   <Table.Td>
-                    {!p.dropped && paymentDue(p.id) ? (
-                      <Group gap="xs" wrap="nowrap">
-                        {paymentByPlayer[p.id]?.overdue && (
-                          <Badge size="xs" variant="light" color="red">
-                            {t("adminTournament.playerOverdue")}
-                          </Badge>
-                        )}
-                        <Text size="sm">{paymentDue(p.id)}</Text>
-                      </Group>
-                    ) : "—"}
+                    <PaymentDueCell entry={p.dropped ? undefined : paymentByPlayer[p.id]} />
                   </Table.Td>
                 )}
                 {!casual && (
@@ -899,6 +944,26 @@ function PlayersTab({
           </Table.Tbody>
         </Table>
       </ScrollArea>
+      {paymentsEnabled && (
+        <Group gap="sm" align="flex-end">
+          <NumberInput
+            label={t("adminTournament.paymentReminderHours")}
+            value={reminderHours}
+            onChange={setReminderHours}
+            min={1}
+            allowDecimal={false}
+          />
+          <Button
+            disabled={!reminderHoursValid || reminderCount === 0}
+            onClick={() => {
+              setReminderResult(null);
+              setReminderOpen(true);
+            }}
+          >
+            {t("adminTournament.paymentReminderSend")}
+          </Button>
+        </Group>
+      )}
       <DropConfirmModal
         opened={dropTarget !== null}
         playerName={dropTarget?.username ?? ""}
@@ -907,6 +972,15 @@ function PlayersTab({
         error={dropError}
         onConfirm={dropPlayer}
         onClose={() => setDropTarget(null)}
+      />
+      <PaymentReminderModal
+        opened={reminderOpen}
+        count={reminderCount}
+        hours={typeof reminderHours === "number" ? reminderHours : 0}
+        loading={reminderSending}
+        result={reminderResult}
+        onConfirm={sendReminder}
+        onClose={closeReminder}
       />
     </Stack>
   );
@@ -2096,11 +2170,7 @@ export function AdminTournament() {
           <CubesTab tournament={tournament} onRefetch={refetch} />
         </Tabs.Panel>
         <Tabs.Panel value="players">
-          <PlayersTab
-            tournament={tournament}
-            onRefetch={refetch}
-            paymentDeadlineHours={signupSettings?.payment_deadline_hours ?? null}
-          />
+          <PlayersTab tournament={tournament} onRefetch={refetch} />
         </Tabs.Panel>
         <Tabs.Panel value="drafts">
           <DraftsTab tournamentId={id} isTest={tournament.is_test} tournament={tournament} onRefetch={refetch} />

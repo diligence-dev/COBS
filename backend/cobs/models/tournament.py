@@ -98,6 +98,9 @@ class TournamentPlayer(TimestampMixin, Base):
     game_losses: Mapped[int] = mapped_column(Integer, default=0)
     dropped: Mapped[bool] = mapped_column(Boolean, default=False)
     confirmed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    payment_reminder_deadline: Mapped[datetime | None] = mapped_column(
+        UtcDateTime, nullable=True
+    )
     paid: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sa.false()
     )

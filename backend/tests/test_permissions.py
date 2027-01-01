@@ -164,6 +164,8 @@ MATRIX: list[Row] = [
     Row("r75", "PATCH", "/tournaments/{tournament_id}/players/{tp_id}/paid",
         {"tournament_id": "T", "tp_id": "TP_P"}, MANAGERS, json={"paid": True}),
     Row("r76", "GET", "/tournaments/{tournament_id}/waitlist", T, MANAGERS),
+    Row("r77", "POST", "/tournaments/{tournament_id}/payment-reminder", T, MANAGERS,
+        json={"deadline_hours": 48}),
 ]
 
 # Dependencies that grant or deny access; a route using one must be in MATRIX.
