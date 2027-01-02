@@ -35,6 +35,10 @@ def test_confirmation_body_is_bilingual():
         tournament_name="Cube Open Potsdam 2027", username="Anna",
         url="http://x/confirm/1.a", deadline="29.12.2026, 18:04",
     )
+    assert text.startswith("(English below)\n\nHallo Anna,")
+    assert html.startswith(
+        '<div style="font-family:sans-serif;font-size:14px;color:#1a1a1a;">\n<p>(English below)</p>'
+    )
     assert "du bist noch nicht ganz für das Cube Open Potsdam 2027 angemeldet;" in text
     assert "- - - English - - -" in text
     assert "[ Anmeldung bestätigen ]" not in text
@@ -69,6 +73,7 @@ def test_completion_html_escapes_and_autolinks():
 
 
 def test_default_completion_body_has_two_payment_details_markers():
+    assert DEFAULT_COMPLETION_BODY.startswith("(English below)\n\nHallo {name},")
     assert DEFAULT_COMPLETION_BODY.count(PAYMENT_DETAILS_MARKER) == 2
     assert "Hallo {name}," in DEFAULT_COMPLETION_BODY
     assert "- - - English - - -" in DEFAULT_COMPLETION_BODY
@@ -80,6 +85,8 @@ def test_waitlisted_subject():
 
 def test_waitlisted_body_is_bilingual_and_honest():
     text, html = waitlisted_parts("Cube Open Potsdam 2027", "Anna", 48)
+    assert text.startswith("(English below)\n\nHallo Anna,")
+    assert "(English below)" in html
     assert "Hallo Anna,\ndas Cube Open Potsdam 2027 ist aktuell voll, daher bist du auf der Warteliste." in text
     assert "Wichtig: Läuft dieser Bestätigungslink ab (nach 48h), ist dein Platz (auch auf der Warteliste) weg." in text
     assert "- - - English - - -" in text
@@ -96,6 +103,8 @@ def test_voting_subject():
 def test_voting_body_is_bilingual_with_plain_url():
     url = "https://cobs.example/tournament/t1/vote"
     text, html = voting_parts("Cube Open Potsdam 2027", "Anna", url)
+    assert text.startswith("(English below)\n\nHallo Anna,")
+    assert "(English below)" in html
     assert "Hallo Anna,\ndu kannst jetzt abstimmen welche Cubes du (nicht) spielen möchtest: " + url in text
     assert "Wenn du nicht abstimmst bist du einfach Lückenfüller (gut für die anderen)." in text
     assert "- - - English - - -" in text

@@ -57,7 +57,7 @@ describe("SignupPendingStep", () => {
     await i18n.changeLanguage("en");
     renderStep();
 
-    expect(screen.getByText("We sent a mail with further details and any payment information to anna@example.com. Please check your inbox.")).toBeInTheDocument();
+    expect(screen.getByText("We sent a mail with further details and potentially payment information to anna@example.com. Please check your inbox.")).toBeInTheDocument();
     expect(screen.queryByText(/within \d+h/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29\.12\.2026/)).not.toBeInTheDocument();
   });

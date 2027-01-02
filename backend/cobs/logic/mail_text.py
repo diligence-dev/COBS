@@ -11,7 +11,9 @@ _DIV_STYLE = "font-family:sans-serif;font-size:14px;color:#1a1a1a;"
 
 DEFAULT_COMPLETION_SUBJECT = "{event} - Anmeldung vollständig"
 PAYMENT_DETAILS_MARKER = "{payment_details}"
-DEFAULT_COMPLETION_BODY = """Hallo {name},
+DEFAULT_COMPLETION_BODY = """(English below)
+
+Hallo {name},
 du bist für's {event} registriert, schön, dass du dabei bist!!
 Bitte leiste deinen finanziellen Beitrag ({amount}) am besten jetzt gleich, damit du es nicht vergessen kannst, aber spätestens bis {deadline} an:
 
@@ -52,7 +54,9 @@ def voting_subject(tournament_name: str) -> str:
     return f"{tournament_name} - Cube voting"
 
 
-WAITLISTED_BODY = """Hallo {name},
+WAITLISTED_BODY = """(English below)
+
+Hallo {name},
 das {event} ist aktuell voll, daher bist du auf der Warteliste.
 Sobald ein Platz frei wird bekommst du eine Mail mit Bestätigungslink - darüber kannst du dir dann deinen Platz sichern.
 Wichtig: Läuft dieser Bestätigungslink ab (nach {expiry_hours}h), ist dein Platz (auch auf der Warteliste) weg.
@@ -64,7 +68,9 @@ the {event} is currently full, so you are on the waiting list.
 As soon as a seat opens up you will get a mail with a confirmation link - click it to secure your spot.
 Important: If that confirmation link expires (after {expiry_hours}h), your spot (also on the waiting list) is gone."""
 
-VOTING_BODY = """Hallo {name},
+VOTING_BODY = """(English below)
+
+Hallo {name},
 du kannst jetzt abstimmen welche Cubes du (nicht) spielen möchtest: {url}
 Wenn du nicht abstimmst bist du einfach Lückenfüller (gut für die anderen).
 
@@ -79,6 +85,8 @@ def confirmation_parts(
     tournament_name: str, username: str, url: str, deadline: str
 ) -> tuple[str, str]:
     text = (
+        "(English below)\n"
+        "\n"
         f"Hallo {username},\n"
         f"du bist noch nicht ganz für das {tournament_name} angemeldet;\n"
         "bitte bestätige deine Anmeldung hier:\n"
@@ -101,6 +109,7 @@ def confirmation_parts(
     )
     html = (
         f'<div style="{_DIV_STYLE}">\n'
+        "<p>(English below)</p>\n"
         f"<p>Hallo {escape(username)},<br>\n"
         f"du bist noch nicht ganz für das {escape(tournament_name)} angemeldet;<br>\n"
         "bitte bestätige deine Anmeldung hier:</p>\n"
